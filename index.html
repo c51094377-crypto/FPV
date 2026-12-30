@@ -99,7 +99,17 @@
     const copyBtn = document.getElementById("copyBtn");
     const toggleHudBtn = document.getElementById("toggleHudBtn");
 
+    // 同一オリジン配下（GitHub Pages上の相対パス/同一ホスト）およびローカルIP候補
     const CANDIDATES = [
+      { type: "img", url: "./stream" },
+      { type: "img", url: "./video" },
+      { type: "img", url: "./cam.mjpg" },
+      { type: "img", url: "./snapshot.jpg" },
+      { type: "img", url: "./jpg" },
+      { type: "vid", url: "./stream" },
+      { type: "vid", url: "./video" },
+      { type: "frm", url: "./stream" },
+      { type: "frm", url: "./video" },
       { type: "img", url: "http://192.168.4.1/stream" },
       { type: "img", url: "http://192.168.4.1:81/stream" },
       { type: "img", url: "http://192.168.4.1/video" },
@@ -248,7 +258,7 @@
           if (!finished) {
             finished = true;
             clearTimeout(timer);
-            resolve({ ok: false, reason: "IMG_ERROR(接続拒否/到達不可/MixedContent)" });
+            resolve({ ok: false, reason: "IMG_ERROR" });
           }
         };
 
