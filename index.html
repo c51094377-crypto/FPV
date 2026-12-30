@@ -1,1533 +1,328 @@
 <!DOCTYPE html>
-<html lang="ja" class="dark">
+<html lang="ja">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FPV Wi-Fi Link Viewer — ローカルストリーム監視コンソール</title>
-  <!-- Tailwind CSS CDN -->
-  <script src="https://cdn.tailwindcss.com"></script>
-  <!-- Google Fonts: Inter & JetBrains Mono -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" />
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <!-- HLS.js for HLS (.m3u8) stream support -->
-  <script src="https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js"></script>
-
-  <script>
-    tailwind.config = {
-      darkMode: 'class',
-      theme: {
-        extend: {
-          fontFamily: {
-            sans: ['Inter', 'system-ui', '-apple-system', 'sans-serif'],
-            mono: ['JetBrains Mono', 'ui-monospace', 'SFMono-Regular', 'monospace'],
-          },
-          colors: {
-            fpv: {
-              bg: '#090d16',
-              panel: '#0f172a',
-              card: '#131c31',
-              border: '#1e293b',
-              accent: '#10b981',
-              warn: '#f59e0b',
-              danger: '#ef4444',
-              cyan: '#06b6d4',
-            }
-          }
-        }
-      }
-    };
-  </script>
-
+  <title>FPV Drone Wi-Fi Camera Viewer</title>
   <style>
-    /* カスタムスクロールバーとFPV HUD用スタイル */
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
     body {
-      background-color: #090d16;
-      color: #e2e8f0;
-      overflow-x: hidden;
+      background: #0d1117;
+      color: #e6edf3;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      padding: 16px;
+      line-height: 1.5;
     }
-
-    .hud-grid {
-      background-image:
-        linear-gradient(to right, rgba(16, 185, 129, 0.05) 1px, transparent 1px),
-        linear-gradient(to bottom, rgba(16, 185, 129, 0.05) 1px, transparent 1px);
-      background-size: 32px 32px;
+    .container {
+      max-width: 900px;
+      margin: 0 auto;
     }
-
-    .scanline {
-      background: linear-gradient(
-        to bottom,
-        rgba(255, 255, 255, 0),
-        rgba(255, 255, 255, 0) 50%,
-        rgba(0, 0, 0, 0.16) 50%,
-        rgba(0, 0, 0, 0.16)
-      );
-      background-size: 100% 4px;
+    h1 {
+      font-size: 1.35rem;
+      margin-bottom: 12px;
     }
-
-    @keyframes pulse-fast {
-      0%, 100% { opacity: 1; }
-      50% { opacity: 0.35; }
+    .panel {
+      background: #161b22;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      padding: 14px;
+      margin-bottom: 14px;
     }
-    .animate-pulse-fast {
-      animation: pulse-fast 1.2s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    .row {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 10px;
+      align-items: center;
+      margin-bottom: 10px;
+    }
+    .row:last-child {
+      margin-bottom: 0;
+    }
+    label {
+      font-size: 0.9rem;
+      color: #8b949e;
+      min-width: 110px;
+    }
+    select, input, button {
+      background: #0d1117;
+      color: #e6edf3;
+      border: 1px solid #30363d;
+      border-radius: 6px;
+      padding: 8px 10px;
+      font-size: 0.9rem;
+    }
+    select {
+      min-width: 220px;
+    }
+    input[type="text"] {
+      flex: 1;
+      min-width: 200px;
+    }
+    button {
+      cursor: pointer;
+      background: #238636;
+      border-color: #2ea043;
+      font-weight: 600;
+    }
+    button.secondary {
+      background: #21262d;
+      border-color: #30363d;
+    }
+    button:hover {
+      filter: brightness(1.1);
+    }
+    .status-bar {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 12px;
+      align-items: center;
+      font-size: 0.9rem;
+    }
+    .badge {
+      padding: 3px 10px;
+      border-radius: 999px;
+      font-weight: 600;
+      font-size: 0.8rem;
+    }
+    .badge.connected {
+      background: rgba(46, 160, 67, 0.2);
+      color: #3fb950;
+      border: 1px solid #2ea043;
+    }
+    .badge.disconnected {
+      background: rgba(248, 81, 73, 0.15);
+      color: #f85149;
+      border: 1px solid #da3633;
+    }
+    .video-box {
+      position: relative;
+      width: 100%;
+      aspect-ratio: 16 / 9;
+      background: #010409;
+      border: 1px solid #30363d;
+      border-radius: 8px;
+      overflow: hidden;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .video-box img,
+    .video-box video {
+      width: 100%;
+      height: 100%;
+      object-fit: contain;
+      display: none;
+    }
+    .video-box.active img.active-feed,
+    .video-box.active video.active-feed {
+      display: block;
+    }
+    .placeholder {
+      text-align: center;
+      padding: 20px;
+      color: #8b949e;
+    }
+    .video-box.active .placeholder {
+      display: none;
+    }
+    .note {
+      font-size: 0.8rem;
+      color: #8b949e;
+      margin-top: 8px;
     }
   </style>
 </head>
-<body class="min-h-screen flex flex-col selection:bg-emerald-500/30 selection:text-emerald-200">
+<body>
+  <div class="container">
+    <h1>FPVドローン Wi-Fi カメラビューア</h1>
 
-  <!-- トップヘッダーバー -->
-  <header class="border-b border-slate-800/90 bg-slate-950/90 backdrop-blur sticky top-0 z-30">
-    <div class="max-w-7xl mx-auto px-3 sm:px-6 py-3 flex flex-wrap items-center justify-between gap-3">
-      <!-- ブランド・タイトル -->
-      <div class="flex items-center gap-3">
-        <div class="w-9 h-9 rounded-xl bg-emerald-500/15 border border-emerald-500/40 flex items-center justify-center text-emerald-400">
-          <!-- ドローン/レティクル SVG アイコン -->
-          <svg class="w-5 h-5" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="3" />
-            <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
-            <path d="M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83" />
-          </svg>
-        </div>
-        <div>
-          <div class="flex items-center gap-2">
-            <h1 class="text-base sm:text-lg font-bold tracking-tight text-white">FPV Wi-Fi Link Viewer</h1>
-            <span class="hidden sm:inline-flex items-center px-2 py-0.5 rounded-md text-[11px] font-mono bg-slate-800 text-slate-300 border border-slate-700">
-              LOCAL-ONLY GUARD
-            </span>
-          </div>
-          <p class="text-xs text-slate-400 hidden md:block">
-            ドローン発信Wi-Fi（ローカルIP）接続時のみ映像ストリームを自動解錠・表示
-          </p>
-        </div>
+    <div class="panel">
+      <div class="row">
+        <label for="wifiSelect">Wi-Fi選択欄</label>
+        <select id="wifiSelect">
+          <option value="FPV-DRONE-AP|http://192.168.4.1/stream">FPV-DRONE-AP (192.168.4.1)</option>
+          <option value="FPV-5G-LINK|http://192.168.1.1/video">FPV-5G-LINK (192.168.1.1)</option>
+          <option value="CUSTOM|">カスタムWi-Fi / 独自IPを指定</option>
+        </select>
+        <button id="checkNowBtn" type="button">接続確認</button>
+        <button id="stopBtn" class="secondary" type="button">停止</button>
       </div>
 
-      <!-- ステータスバッジ & シミュレータ切替 -->
-      <div class="flex items-center gap-2 sm:gap-3">
-        <!-- オンライン / オフライン ステータス表示 -->
-        <div id="link-status-badge" class="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs sm:text-sm font-mono font-semibold transition-colors">
-          <span id="link-status-dot" class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
-          <span id="link-status-text">OFFLINE (未接続)</span>
-        </div>
-
-        <!-- シミュレータモード切替ボタン -->
-        <button
-          id="btn-sim-toggle"
-          type="button"
-          class="px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium border border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 active:scale-[0.99] transition flex items-center gap-1.5 cursor-pointer"
-          title="実機ドローンWi-Fiがない環境でテストするためのシミュレータ切替"
-        >
-          <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <rect x="4" y="4" width="16" height="16" rx="2" />
-            <rect x="9" y="9" width="6" height="6" />
-            <path d="M9 1v3M15 1v3M9 20v3M15 20v3M20 9h3M20 14h3M1 9h3M1 14h3" />
-          </svg>
-          <span id="sim-toggle-label">SIM: OFF</span>
-        </button>
+      <div class="row">
+        <label for="ssidInput">選択中のWi-Fi</label>
+        <input id="ssidInput" type="text" value="FPV-DRONE-AP" placeholder="Wi-Fi SSID名" />
       </div>
+
+      <div class="row">
+        <label for="streamUrlInput">映像ストリームURL</label>
+        <input id="streamUrlInput" type="text" value="http://192.168.4.1/stream" placeholder="例: http://192.168.4.1/stream" />
+      </div>
+
+      <div class="row">
+        <label for="modeSelect">ストリーム種別</label>
+        <select id="modeSelect">
+          <option value="mjpeg">MJPEG / 画像ストリーム (&lt;img&gt;)</option>
+          <option value="video">HTML5 Video (&lt;video&gt;)</option>
+        </select>
+      </div>
+
+      <div class="status-bar">
+        <span>状態:</span>
+        <span id="statusBadge" class="badge disconnected">未接続（ドローンWi-Fi待機中）</span>
+        <span id="activeWifiDisplay">選択Wi-Fi: FPV-DRONE-AP</span>
+      </div>
+
+      <p class="note">
+        ※ ブラウザの仕様上、OS側で現在接続中のWi-Fi名（SSID）を直接読み取ることはできないため、Wi-Fi選択欄で切り替えたうえで、ドローン側IP/ストリームURLへの疎通が確認できたときのみ映像を表示します。HTTPSのGitHub PagesからHTTPのローカルIP（例: http://192.168.4.1/...）へアクセスする場合、ブラウザのMixed Content制限によりブロックされることがあります。
+      </p>
     </div>
-  </header>
 
-  <!-- トースト通知エリア（alert代替） -->
-  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 max-w-sm w-full pointer-events-none px-3 sm:px-0"></div>
-
-  <!-- メインコンテンツグリッド -->
-  <main class="flex-1 max-w-7xl w-full mx-auto px-3 sm:px-6 py-4 sm:py-6 grid grid-cols-1 lg:grid-cols-12 gap-5">
-
-    <!-- 左・中央カラム（8列）: ビューア画面 & 録画/スナップショット/HUD操作 -->
-    <section class="lg:col-span-8 flex flex-col gap-4">
-
-      <!-- 映像ビューアコンテナ -->
-      <div class="relative w-full aspect-video rounded-2xl overflow-hidden border border-slate-800 bg-slate-950 shadow-2xl flex items-center justify-center select-none">
-
-        <!-- [1] ドローンWi-Fi未接続（オフライン/ロック）オーバーレイ -->
-        <div id="offline-lock-screen" class="absolute inset-0 z-20 flex flex-col items-center justify-center p-5 sm:p-8 text-center hud-grid bg-slate-950/95 transition-opacity duration-300">
-          <div class="w-14 h-14 rounded-2xl bg-rose-500/10 border border-rose-500/30 flex items-center justify-center text-rose-400 mb-4">
-            <svg class="w-7 h-7" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M5 12.55a11 11 0 0 1 14.08 0" />
-              <path d="M1.42 9a16 16 0 0 1 21.16 0" />
-              <path d="M8.53 16.11a6 6 0 0 1 6.95 0" />
-              <line x1="12" y1="20" x2="12.01" y2="20" />
-              <line x1="3" y1="3" x2="21" y2="21" class="text-rose-500" />
-            </svg>
-          </div>
-          <h2 class="text-lg sm:text-xl font-bold text-white mb-1.5">
-            ドローンWi-Fi未接続 — 映像ストリーム待機中
-          </h2>
-          <p class="text-xs sm:text-sm text-slate-400 max-w-lg mb-5 leading-relaxed">
-            FPVドローンが発信するSSIDへ端末のWi-Fiを切り替え、指定のローカルIP/ホスト（例: <span class="font-mono text-slate-200">192.168.4.1</span>）へ疎通できたときだけ映像を表示します。
-            切断やタイムアウト時は自動的にストリームを停止・非表示にします。
-          </p>
-
-          <div class="flex flex-wrap items-center justify-center gap-3">
-            <button
-              id="btn-retry-now"
-              type="button"
-              class="px-4 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-semibold text-xs sm:text-sm transition shadow-lg shadow-emerald-500/20 cursor-pointer"
-            >
-              今すぐ疎通チェック
-            </button>
-            <button
-              id="btn-enable-sim-cta"
-              type="button"
-              class="px-4 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 text-amber-300 border border-amber-500/30 font-medium text-xs sm:text-sm transition cursor-pointer"
-            >
-              シミュレータでテスト表示
-            </button>
-          </div>
-
-          <div id="lock-reason-detail" class="mt-4 text-[11px] sm:text-xs font-mono text-slate-500">
-            状態: 疎通チェック待機中
-          </div>
-        </div>
-
-        <!-- [2] アクティブ映像レイヤ（ドローンWi-Fi接続時のみ表示・再生） -->
-        <div id="stream-stage" class="relative w-full h-full hidden">
-          <!-- MJPEG / Snapshot 用 IMG -->
-          <img
-            id="mjpeg-view"
-            alt="FPV Drone MJPEG Stream"
-            class="w-full h-full object-contain bg-black hidden"
-            crossorigin="anonymous"
-          />
-          <!-- WebRTC / HLS 用 VIDEO -->
-          <video
-            id="video-view"
-            playsinline
-            autoplay
-            muted
-            class="w-full h-full object-contain bg-black hidden"
-            crossorigin="anonymous"
-          ></video>
-          <!-- シミュレータ用 CANVAS -->
-          <canvas
-            id="sim-canvas"
-            class="w-full h-full object-cover bg-slate-950 hidden"
-          ></canvas>
-
-          <!-- スキャンライン装飾（HUD ON時） -->
-          <div id="hud-scanline" class="absolute inset-0 scanline pointer-events-none z-10"></div>
-
-          <!-- FPV HUD オーバーレイ -->
-          <div id="hud-overlay" class="absolute inset-0 pointer-events-none z-10 p-3 sm:p-5 flex flex-col justify-between font-mono text-xs sm:text-sm">
-
-            <!-- HUD 上部バー -->
-            <div class="flex items-start justify-between gap-2">
-              <div class="bg-slate-950/65 backdrop-blur-xs border border-emerald-500/30 rounded-lg px-2.5 py-1.5 text-emerald-300 space-y-0.5">
-                <div class="flex items-center gap-2">
-                  <span id="hud-rec-indicator" class="hidden items-center gap-1.5 text-rose-400 font-bold">
-                    <span class="w-2 h-2 rounded-full bg-rose-500 animate-pulse-fast"></span>
-                    REC <span id="hud-rec-timer">00:00</span>
-                  </span>
-                  <span id="hud-link-label" class="text-[11px] text-emerald-400 font-semibold">LINK OK</span>
-                </div>
-                <div class="text-[10px] sm:text-[11px] text-slate-300">
-                  HOST: <span id="hud-host" class="text-white">192.168.4.1</span> | RTT: <span id="hud-rtt" class="text-cyan-300">--ms</span>
-                </div>
-              </div>
-
-              <div class="bg-slate-950/65 backdrop-blur-xs border border-slate-700/70 rounded-lg px-2.5 py-1.5 text-right text-slate-200 space-y-0.5">
-                <div class="text-[11px] sm:text-xs font-semibold text-amber-300">
-                  BAT <span id="hud-batt">15.4V (84%)</span>
-                </div>
-                <div class="text-[10px] sm:text-[11px] text-slate-300">
-                  RSSI <span id="hud-rssi">-52dBm</span> | FPS <span id="hud-fps">--</span>
-                </div>
-              </div>
-            </div>
-
-            <!-- HUD 中央：十字レティクル＆人工地平線ライン -->
-            <div class="relative flex items-center justify-center my-auto">
-              <!-- 左右ピッチ/ロール基準バー -->
-              <div class="w-44 sm:w-64 h-px bg-emerald-400/35 relative flex items-center justify-between">
-                <span class="w-2 h-2 border-l border-t border-emerald-400/70 -translate-y-1"></span>
-                <span class="w-2 h-2 border-r border-t border-emerald-400/70 -translate-y-1"></span>
-              </div>
-              <!-- 中心十字レティクル -->
-              <svg class="w-16 h-16 sm:w-20 sm:h-20 text-emerald-400/90 absolute" viewBox="0 0 80 80" fill="none" stroke="currentColor" stroke-width="1.5">
-                <circle cx="40" cy="40" r="14" stroke-dasharray="4 3" />
-                <circle cx="40" cy="40" r="2" fill="currentColor" />
-                <line x1="10" y1="40" x2="22" y2="40" />
-                <line x1="58" y1="40" x2="70" y2="40" />
-                <line x1="40" y1="10" x2="40" y2="22" />
-                <line x1="40" y1="58" x2="40" y2="70" />
-              </svg>
-            </div>
-
-            <!-- HUD 下部OSD -->
-            <div class="flex items-end justify-between gap-2 text-[10px] sm:text-xs">
-              <div class="bg-slate-950/65 backdrop-blur-xs border border-slate-700/70 rounded-lg px-2.5 py-1 text-slate-300">
-                MODE: <span id="hud-mode" class="text-cyan-300 font-semibold">MJPEG</span>
-                <span class="mx-1.5 text-slate-600">|</span>
-                ALT: <span id="hud-alt" class="text-white">12.4m</span>
-                <span class="mx-1.5 text-slate-600">|</span>
-                SPD: <span id="hud-spd" class="text-white">24km/h</span>
-              </div>
-              <div id="hud-clock" class="bg-slate-950/65 backdrop-blur-xs border border-slate-700/70 rounded-lg px-2.5 py-1 text-slate-300">
-                00:00:00
-              </div>
-            </div>
-          </div>
-        </div>
+    <div id="videoBox" class="video-box">
+      <div id="placeholder" class="placeholder">
+        ドローンが発信するWi-Fiに接続し、映像ストリームが確認できたときのみここに映像が表示されます。
       </div>
-
-      <!-- アクションコントロールバー（HUD切替 / スナップショット / 録画 / 切断） -->
-      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4 flex flex-wrap items-center justify-between gap-3">
-        <div class="flex flex-wrap items-center gap-2">
-          <!-- スナップショット撮影 -->
-          <button
-            id="btn-snapshot"
-            type="button"
-            disabled
-            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800 hover:bg-slate-700 disabled:opacity-40 disabled:pointer-events-none text-white border border-slate-700 transition flex items-center gap-1.5 cursor-pointer"
-          >
-            <svg class="w-4 h-4 text-cyan-400" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z" />
-              <circle cx="12" cy="13" r="4" />
-            </svg>
-            スナップショット保存
-          </button>
-
-          <!-- 録画開始/停止 -->
-          <button
-            id="btn-record"
-            type="button"
-            disabled
-            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-rose-500/15 hover:bg-rose-500/25 disabled:opacity-40 disabled:pointer-events-none text-rose-300 border border-rose-500/40 transition flex items-center gap-1.5 cursor-pointer"
-          >
-            <span id="rec-btn-dot" class="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
-            <span id="rec-btn-label">録画開始</span>
-          </button>
-
-          <!-- HUD表示切替 -->
-          <button
-            id="btn-hud-toggle"
-            type="button"
-            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 transition flex items-center gap-1.5 cursor-pointer"
-          >
-            <svg class="w-4 h-4" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-              <circle cx="12" cy="12" r="3" />
-              <path d="M12 2v4M12 18v4M2 12h4M18 12h4" />
-            </svg>
-            <span id="hud-toggle-label">HUD: ON</span>
-          </button>
-        </div>
-
-        <div class="flex items-center gap-2">
-          <!-- 手動ストリーム停止 -->
-          <button
-            id="btn-force-stop"
-            type="button"
-            disabled
-            class="px-3.5 py-2 rounded-xl text-xs sm:text-sm font-medium bg-slate-800/80 hover:bg-rose-950/60 disabled:opacity-40 disabled:pointer-events-none text-slate-300 hover:text-rose-300 border border-slate-700 hover:border-rose-500/40 transition cursor-pointer"
-          >
-            ストリーム停止
-          </button>
-        </div>
-      </div>
-
-      <!-- イベントログコンソール -->
-      <div class="bg-slate-900/90 border border-slate-800 rounded-2xl p-3 sm:p-4">
-        <div class="flex items-center justify-between mb-2">
-          <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-400 flex items-center gap-2">
-            <span>Link & Stream Log</span>
-            <span id="log-count" class="px-1.5 py-0.5 rounded bg-slate-800 text-[10px] font-mono text-slate-300">0</span>
-          </h3>
-          <button
-            id="btn-clear-log"
-            type="button"
-            class="text-xs text-slate-400 hover:text-white transition cursor-pointer"
-          >
-            ログ消去
-          </button>
-        </div>
-        <div id="event-log" class="h-32 overflow-y-auto font-mono text-[11px] sm:text-xs space-y-1 bg-slate-950/80 border border-slate-800/80 rounded-xl p-2.5 text-slate-300">
-          <!-- ログ行がここに追加されます -->
-        </div>
-      </div>
-    </section>
-
-    <!-- 右カラム（4列）: Wi-Fiローカル疎通設定＆ストリームURL設定 -->
-    <aside class="lg:col-span-4 flex flex-col gap-4">
-
-      <!-- ドローンWi-Fiローカル疎通＆ストリーム設定カード -->
-      <form id="config-form" class="bg-slate-900/90 border border-slate-800 rounded-2xl p-4 sm:p-5 space-y-4">
-        <div class="flex items-center justify-between border-b border-slate-800 pb-3">
-          <h2 class="text-sm sm:text-base font-bold text-white">ドローンWi-Fi & ストリーム設定</h2>
-          <button
-            id="btn-reset-defaults"
-            type="button"
-            class="text-xs text-cyan-400 hover:text-cyan-300 transition cursor-pointer"
-          >
-            初期値に戻す
-          </button>
-        </div>
-
-        <!-- ドローンローカルIP / ホスト -->
-        <div>
-          <label for="drone-host" class="block text-xs font-medium text-slate-300 mb-1">
-            ドローンローカルIP / ホスト名
-          </label>
-          <input
-            id="drone-host"
-            type="text"
-            value="192.168.4.1"
-            placeholder="例: 192.168.4.1 または drone.local"
-            class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none text-xs sm:text-sm font-mono text-white"
-            required
-          />
-          <p class="text-[11px] text-slate-400 mt-1">
-            ドローンAP/Wi-Fiルータ上のローカルIP。ブラウザからこのIPへ到達できるときのみ接続を許可します。
-          </p>
-        </div>
-
-        <!-- 疎通チェック用エンドポイントURL -->
-        <div>
-          <label for="probe-url" class="block text-xs font-medium text-slate-300 mb-1">
-            ローカル疎通チェックURL（ヘルス/スナップショット等）
-          </label>
-          <input
-            id="probe-url"
-            type="text"
-            value="http://192.168.4.1/status"
-            placeholder="http://192.168.4.1/status"
-            class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none text-xs sm:text-sm font-mono text-white"
-          />
-          <p class="text-[11px] text-slate-400 mt-1">
-            空欄の場合はストリームURLまたは <span class="font-mono text-slate-300">http://&lt;ホスト&gt;/</span> を使用します。
-          </p>
-        </div>
-
-        <!-- ストリームプロトコル選択 -->
-        <div>
-          <label for="stream-protocol" class="block text-xs font-medium text-slate-300 mb-1">
-            映像ストリーム方式
-          </label>
-          <select
-            id="stream-protocol"
-            class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none text-xs sm:text-sm text-white"
-          >
-            <option value="mjpeg" selected>MJPEG ストリーム (&lt;img&gt;)</option>
-            <option value="snapshot">HTTP スナップショットポーリング</option>
-            <option value="hls">HLS (.m3u8) ライブストリーム</option>
-            <option value="webrtc">WebRTC / HTTP-MP4 (&lt;video&gt;)</option>
-          </select>
-        </div>
-
-        <!-- ストリームURL -->
-        <div>
-          <label for="stream-url" class="block text-xs font-medium text-slate-300 mb-1">
-            映像ストリームURL
-          </label>
-          <input
-            id="stream-url"
-            type="text"
-            value="http://192.168.4.1:81/stream"
-            placeholder="http://192.168.4.1:81/stream"
-            class="w-full px-3 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none text-xs sm:text-sm font-mono text-white"
-            required
-          />
-        </div>
-
-        <!-- ポーリング間隔 / タイムアウト / 連続失敗閾値 -->
-        <div class="grid grid-cols-3 gap-2.5">
-          <div>
-            <label for="poll-interval" class="block text-[11px] font-medium text-slate-300 mb-1">
-              監視間隔(ms)
-            </label>
-            <input
-              id="poll-interval"
-              type="number"
-              min="300"
-              max="30000"
-              step="100"
-              value="1500"
-              class="w-full px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none text-xs font-mono text-white"
-            />
-          </div>
-          <div>
-            <label for="probe-timeout" class="block text-[11px] font-medium text-slate-300 mb-1">
-              タイムアウト(ms)
-            </label>
-            <input
-              id="probe-timeout"
-              type="number"
-              min="200"
-              max="15000"
-              step="100"
-              value="1200"
-              class="w-full px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none text-xs font-mono text-white"
-            />
-          </div>
-          <div>
-            <label for="fail-threshold" class="block text-[11px] font-medium text-slate-300 mb-1">
-              切断判定回数
-            </label>
-            <input
-              id="fail-threshold"
-              type="number"
-              min="1"
-              max="10"
-              step="1"
-              value="2"
-              class="w-full px-2.5 py-2 rounded-xl bg-slate-950 border border-slate-700 focus:border-emerald-500 focus:outline-none text-xs font-mono text-white"
-            />
-          </div>
-        </div>
-
-        <!-- 自動監視トグル -->
-        <label class="flex items-center justify-between p-3 rounded-xl bg-slate-950/70 border border-slate-800 cursor-pointer">
-          <div>
-            <div class="text-xs sm:text-sm font-medium text-white">バックグラウンド自動監視</div>
-            <div class="text-[11px] text-slate-400">Wi-Fi切替を自動検知し、切断時に即座に映像を停止</div>
-          </div>
-          <input id="auto-monitor" type="checkbox" checked class="w-4 h-4 accent-emerald-500 rounded cursor-pointer" />
-        </label>
-
-        <!-- 設定保存＆適用ボタン -->
-        <button
-          type="submit"
-          class="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-400 text-slate-950 font-bold text-xs sm:text-sm transition shadow-lg shadow-emerald-500/15 cursor-pointer"
-        >
-          設定を保存して疎通チェック
-        </button>
-      </form>
-
-      <!-- GitHub Pages / ブラウザ制限についての注意ガイド -->
-      <div class="bg-slate-900/70 border border-slate-800/90 rounded-2xl p-4 text-xs text-slate-400 space-y-2 leading-relaxed">
-        <div class="font-semibold text-slate-200 flex items-center gap-1.5">
-          <svg class="w-4 h-4 text-amber-400 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
-            <circle cx="12" cy="12" r="10" />
-            <line x1="12" y1="8" x2="12" y2="12" />
-            <line x1="12" y1="16" x2="12.01" y2="16" />
-          </svg>
-          <span>GitHub Pages (HTTPS) 運用時のポイント</span>
-        </div>
-        <ul class="list-disc pl-4 space-y-1 text-[11px]">
-          <li>
-            GitHub Pagesは <span class="font-mono text-slate-300">https://</span> で配信されるため、ドローン側が <span class="font-mono text-slate-300">http://192.168.4.1</span> の場合、ブラウザのMixed Content（混在コンテンツ）制限によりブロックされることがあります。
-          </li>
-          <li>
-            その場合はブラウザのサイト設定で「安全でないコンテンツ（Insecure content）」を許可するか、ローカル/HTTPSリバースプロキシ経由、または<span class="font-mono text-amber-300">SIMモード</span>をご利用ください。
-          </li>
-          <li>
-            実機テスト時は「シミュレータモード」をOFFにし、ドローンのWi-Fiに接続してから疎通チェックを行ってください。
-          </li>
-        </ul>
-      </div>
-    </aside>
-  </main>
+      <img id="mjpegFeed" alt="FPV Drone Camera Stream" />
+      <video id="videoFeed" autoplay muted playsinline controls></video>
+    </div>
+  </div>
 
   <script>
-    /**
-     * FPV Wi-Fi Link Viewer
-     * ドローン発信Wi-Fi（ローカルネットワーク）接続時のみ映像を表示・再生するクライアントアプリ。
-     */
-    (function () {
-      'use strict';
+    const wifiSelect = document.getElementById("wifiSelect");
+    const ssidInput = document.getElementById("ssidInput");
+    const streamUrlInput = document.getElementById("streamUrlInput");
+    const modeSelect = document.getElementById("modeSelect");
+    const checkNowBtn = document.getElementById("checkNowBtn");
+    const stopBtn = document.getElementById("stopBtn");
+    const statusBadge = document.getElementById("statusBadge");
+    const activeWifiDisplay = document.getElementById("activeWifiDisplay");
+    const videoBox = document.getElementById("videoBox");
+    const placeholder = document.getElementById("placeholder");
+    const mjpegFeed = document.getElementById("mjpegFeed");
+    const videoFeed = document.getElementById("videoFeed");
 
-      // デフォルト設定定数
-      const DEFAULT_CONFIG = {
-        droneHost: '192.168.4.1',
-        probeUrl: 'http://192.168.4.1/status',
-        streamProtocol: 'mjpeg',
-        streamUrl: 'http://192.168.4.1:81/stream',
-        pollInterval: 1500,
-        probeTimeout: 1200,
-        failThreshold: 2,
-        autoMonitor: true,
-        hudEnabled: true,
-        simulatorMode: false,
+    let monitorTimer = null;
+
+    function updateSelectionDisplay() {
+      const ssid = ssidInput.value.trim() || "未指定";
+      const url = streamUrlInput.value.trim();
+      activeWifiDisplay.textContent = `選択Wi-Fi: ${ssid}${url ? " (" + url + ")" : ""}`;
+    }
+
+    function setDisconnected(reasonText) {
+      videoBox.classList.remove("active");
+      mjpegFeed.classList.remove("active-feed");
+      videoFeed.classList.remove("active-feed");
+      mjpegFeed.removeAttribute("src");
+      videoFeed.pause();
+      videoFeed.removeAttribute("src");
+      videoFeed.load();
+
+      statusBadge.className = "badge disconnected";
+      statusBadge.textContent = reasonText || "未接続（非表示）";
+    }
+
+    function setConnected() {
+      const url = streamUrlInput.value.trim();
+      if (!url) {
+        setDisconnected("ストリームURLが未入力です");
+        return;
+      }
+
+      const mode = modeSelect.value;
+      videoBox.classList.add("active");
+      statusBadge.className = "badge connected";
+      statusBadge.textContent = "接続中（リアルタイム映像表示中）";
+
+      if (mode === "video") {
+        mjpegFeed.classList.remove("active-feed");
+        mjpegFeed.removeAttribute("src");
+        videoFeed.classList.add("active-feed");
+        if (videoFeed.src !== url) {
+          videoFeed.src = url;
+          videoFeed.play().catch(() => {});
+        }
+      } else {
+        videoFeed.classList.remove("active-feed");
+        videoFeed.pause();
+        videoFeed.removeAttribute("src");
+        mjpegFeed.classList.add("active-feed");
+        const sep = url.includes("?") ? "&" : "?";
+        mjpegFeed.src = `${url}${sep}t=${Date.now()}`;
+      }
+    }
+
+    function probeStream() {
+      updateSelectionDisplay();
+      const url = streamUrlInput.value.trim();
+      if (!url) {
+        setDisconnected("未接続（URL未設定）");
+        return;
+      }
+
+      // 画像プローブでドローンWi-Fiネットワーク上のストリーム疎通を確認
+      const probe = new Image();
+      let settled = false;
+
+      const timeout = setTimeout(() => {
+        if (!settled) {
+          settled = true;
+          probe.src = "";
+          setDisconnected("未接続（ドローンWi-Fiへ応答なし）");
+        }
+      }, 2500);
+
+      probe.onload = () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          setConnected();
+        }
       };
 
-      const STORAGE_KEY = 'fpv_wifi_link_viewer_config_v1';
-
-      // アプリケーション状態管理
-      const state = {
-        config: loadConfig(),
-        isOnline: false,          // ドローンWi-Fiローカル疎通OK状態
-        isStreaming: false,       // 映像レイヤがアクティブ表示・再生中か
-        consecutiveFails: 0,      // 連続疎通失敗回数
-        lastRttMs: null,          // 最新RTT(ms)
-        pollTimerId: null,        // 疎通ポーリングタイマー
-        snapshotTimerId: null,    // スナップショットポーリングタイマー
-        simAnimFrameId: null,     // シミュレータ描画フレームID
-        hlsInstance: null,        // Hls.js インスタンス
-        mediaRecorder: null,      // 録画用 MediaRecorder
-        recordedChunks: [],       // 録画チャンク
-        recStartTime: 0,          // 録画開始タイムスタンプ
-        recTimerId: null,         // 録画経過時間タイマー
-        frameCounter: 0,          // 簡易FPS計測カウンタ
-        lastFpsCalcTime: performance.now(),
-        currentFps: 0,
-        logCount: 0,
+      probe.onerror = () => {
+        if (!settled) {
+          settled = true;
+          clearTimeout(timeout);
+          setDisconnected("未接続（ドローンWi-Fi未接続または到達不可）");
+        }
       };
 
-      // DOM要素参照の取得
-      const dom = {
-        linkStatusBadge: document.getElementById('link-status-badge'),
-        linkStatusDot: document.getElementById('link-status-dot'),
-        linkStatusText: document.getElementById('link-status-text'),
-        btnSimToggle: document.getElementById('btn-sim-toggle'),
-        simToggleLabel: document.getElementById('sim-toggle-label'),
-        btnEnableSimCta: document.getElementById('btn-enable-sim-cta'),
-        btnRetryNow: document.getElementById('btn-retry-now'),
-        offlineLockScreen: document.getElementById('offline-lock-screen'),
-        lockReasonDetail: document.getElementById('lock-reason-detail'),
-        streamStage: document.getElementById('stream-stage'),
-        mjpegView: document.getElementById('mjpeg-view'),
-        videoView: document.getElementById('video-view'),
-        simCanvas: document.getElementById('sim-canvas'),
-        hudScanline: document.getElementById('hud-scanline'),
-        hudOverlay: document.getElementById('hud-overlay'),
-        hudRecIndicator: document.getElementById('hud-rec-indicator'),
-        hudRecTimer: document.getElementById('hud-rec-timer'),
-        hudLinkLabel: document.getElementById('hud-link-label'),
-        hudHost: document.getElementById('hud-host'),
-        hudRtt: document.getElementById('hud-rtt'),
-        hudBatt: document.getElementById('hud-batt'),
-        hudRssi: document.getElementById('hud-rssi'),
-        hudFps: document.getElementById('hud-fps'),
-        hudMode: document.getElementById('hud-mode'),
-        hudAlt: document.getElementById('hud-alt'),
-        hudSpd: document.getElementById('hud-spd'),
-        hudClock: document.getElementById('hud-clock'),
-        btnSnapshot: document.getElementById('btn-snapshot'),
-        btnRecord: document.getElementById('btn-record'),
-        recBtnDot: document.getElementById('rec-btn-dot'),
-        recBtnLabel: document.getElementById('rec-btn-label'),
-        btnHudToggle: document.getElementById('btn-hud-toggle'),
-        hudToggleLabel: document.getElementById('hud-toggle-label'),
-        btnForceStop: document.getElementById('btn-force-stop'),
-        eventLog: document.getElementById('event-log'),
-        logCount: document.getElementById('log-count'),
-        btnClearLog: document.getElementById('btn-clear-log'),
-        configForm: document.getElementById('config-form'),
-        btnResetDefaults: document.getElementById('btn-reset-defaults'),
-        droneHost: document.getElementById('drone-host'),
-        probeUrl: document.getElementById('probe-url'),
-        streamProtocol: document.getElementById('stream-protocol'),
-        streamUrl: document.getElementById('stream-url'),
-        pollInterval: document.getElementById('poll-interval'),
-        probeTimeout: document.getElementById('probe-timeout'),
-        failThreshold: document.getElementById('fail-threshold'),
-        autoMonitor: document.getElementById('auto-monitor'),
-        toastContainer: document.getElementById('toast-container'),
-      };
+      const sep = url.includes("?") ? "&" : "?";
+      probe.src = `${url}${sep}probe=${Date.now()}`;
+    }
 
-      /**
-       * LocalStorageから設定を読み込む（エラー時はデフォルト値を返す）
-       */
-      function loadConfig() {
-        try {
-          const raw = localStorage.getItem(STORAGE_KEY);
-          if (!raw) return { ...DEFAULT_CONFIG };
-          const parsed = JSON.parse(raw);
-          return { ...DEFAULT_CONFIG, ...parsed };
-        } catch (err) {
-          console.warn('設定の読み込みに失敗しました:', err);
-          return { ...DEFAULT_CONFIG };
-        }
+    wifiSelect.addEventListener("change", () => {
+      const val = wifiSelect.value;
+      if (val && val !== "CUSTOM|") {
+        const [ssid, url] = val.split("|");
+        ssidInput.value = ssid;
+        streamUrlInput.value = url;
       }
-
-      /**
-       * 設定をLocalStorageへ保存する
-       */
-      function saveConfig() {
-        try {
-          localStorage.setItem(STORAGE_KEY, JSON.stringify(state.config));
-        } catch (err) {
-          console.warn('設定の保存に失敗しました:', err);
-        }
-      }
-
-      /**
-       * フォーム入力値とUI状態を設定から同期する
-       */
-      function syncFormFromConfig() {
-        dom.droneHost.value = state.config.droneHost;
-        dom.probeUrl.value = state.config.probeUrl;
-        dom.streamProtocol.value = state.config.streamProtocol;
-        dom.streamUrl.value = state.config.streamUrl;
-        dom.pollInterval.value = state.config.pollInterval;
-        dom.probeTimeout.value = state.config.probeTimeout;
-        dom.failThreshold.value = state.config.failThreshold;
-        dom.autoMonitor.checked = state.config.autoMonitor;
-        applyHudVisibility();
-        applySimToggleUi();
-      }
-
-      /**
-       * フォーム入力値を検証して設定オブジェクトへ反映する
-       */
-      function applyFormToConfig() {
-        const host = dom.droneHost.value.trim();
-        const streamUrl = dom.streamUrl.value.trim();
-        if (!host) {
-          showToast('ドローンローカルIPまたはホスト名を入力してください。', 'error');
-          return false;
-        }
-        if (!streamUrl && !state.config.simulatorMode) {
-          showToast('映像ストリームURLを入力してください。', 'error');
-          return false;
-        }
-
-        state.config.droneHost = host;
-        state.config.probeUrl = dom.probeUrl.value.trim();
-        state.config.streamProtocol = dom.streamProtocol.value;
-        state.config.streamUrl = streamUrl;
-        state.config.pollInterval = Math.max(300, Number(dom.pollInterval.value) || 1500);
-        state.config.probeTimeout = Math.max(200, Number(dom.probeTimeout.value) || 1200);
-        state.config.failThreshold = Math.max(1, Number(dom.failThreshold.value) || 2);
-        state.config.autoMonitor = Boolean(dom.autoMonitor.checked);
-
-        saveConfig();
-        return true;
-      }
-
-      /**
-       * 非ブロッキングのトースト通知を表示（alert()の代替）
-       */
-      function showToast(message, type = 'info') {
-        const colorMap = {
-          info: 'border-cyan-500/40 bg-slate-900/95 text-cyan-200',
-          success: 'border-emerald-500/40 bg-slate-900/95 text-emerald-200',
-          warn: 'border-amber-500/40 bg-slate-900/95 text-amber-200',
-          error: 'border-rose-500/40 bg-slate-900/95 text-rose-200',
-        };
-        const toast = document.createElement('div');
-        toast.className = `pointer-events-auto border rounded-xl px-3.5 py-2.5 text-xs sm:text-sm shadow-xl transition-all duration-200 ${colorMap[type] || colorMap.info}`;
-        toast.textContent = message;
-        dom.toastContainer.appendChild(toast);
-
-        setTimeout(() => {
-          toast.classList.add('opacity-0', 'translate-y-2');
-          setTimeout(() => toast.remove(), 220);
-        }, 3200);
-      }
-
-      /**
-       * イベントログにタイムスタンプ付きで記録する
-       */
-      function appendLog(message, level = 'info') {
-        const now = new Date();
-        const ts = now.toTimeString().split(' ')[0] + '.' + String(now.getMilliseconds()).padStart(3, '0');
-        const levelColor = {
-          info: 'text-slate-300',
-          ok: 'text-emerald-400',
-          warn: 'text-amber-400',
-          err: 'text-rose-400',
-        }[level] || 'text-slate-300';
-
-        const row = document.createElement('div');
-        row.className = 'flex items-start gap-2 leading-snug';
-        row.innerHTML = `<span class="text-slate-500 shrink-0">[${ts}]</span><span class="${levelColor} break-all">${escapeHtml(message)}</span>`;
-        dom.eventLog.appendChild(row);
-        dom.eventLog.scrollTop = dom.eventLog.scrollHeight;
-
-        state.logCount += 1;
-        dom.logCount.textContent = String(state.logCount);
-      }
-
-      /**
-       * HTMLエスケープヘルパー
-       */
-      function escapeHtml(str) {
-        return String(str)
-          .replace(/&/g, '&amp;')
-          .replace(/</g, '&lt;')
-          .replace(/>/g, '&gt;')
-          .replace(/"/g, '&quot;');
-      }
-
-      /**
-       * ホスト文字列がローカルIP / ローカルホスト / .local 範囲か判定する安全ガード
-       */
-      function isLocalDroneHost(hostInput) {
-        const clean = hostInput
-          .replace(/^https?:\/\//i, '')
-          .split('/')[0]
-          .split(':')[0]
-          .trim()
-          .toLowerCase();
-
-        if (!clean) return false;
-        if (clean === 'localhost' || clean.endsWith('.local')) return true;
-
-        // IPv4 プライベート/リンクローカル/ループバック判定
-        const ipv4Match = clean.match(/^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/);
-        if (ipv4Match) {
-          const octets = ipv4Match.slice(1).map(Number);
-          if (octets.some((n) => n < 0 || n > 255)) return false;
-          const [a, b] = octets;
-          if (a === 10) return true; // 10.0.0.0/8
-          if (a === 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
-          if (a === 192 && b === 168) return true; // 192.168.0.0/16 (AP標準 192.168.4.1 等)
-          if (a === 169 && b === 254) return true; // 169.254.0.0/16 (リンクローカル)
-          if (a === 127) return true; // 127.0.0.0/8 (ループバックテスト用)
-          return false;
-        }
-
-        return false;
-      }
-
-      /**
-       * 疎通チェックに使用するURLを組み立てる
-       */
-      function resolveProbeTargetUrl() {
-        if (state.config.probeUrl) {
-          return state.config.probeUrl;
-        }
-        if (state.config.streamUrl) {
-          return state.config.streamUrl;
-        }
-        return `http://${state.config.droneHost}/`;
-      }
-
-      /**
-       * ドローンWi-Fi（ローカルIP）への疎通をタイムアウト付きで実行する
-       * ブラウザのCORS/no-cors制約を考慮しつつ、到達不能・タイムアウト・ネットワーク切断を検知する
-       */
-      async function probeDroneLink() {
-        // シミュレータモード時はローカル仮想リンクとして扱う
-        if (state.config.simulatorMode) {
-          const simRtt = Math.round(14 + Math.random() * 18);
-          return { ok: true, rtt: simRtt, reason: 'SIMULATOR_LINK_ACTIVE' };
-        }
-
-        // ローカルIP/ホストガードチェック
-        if (!isLocalDroneHost(state.config.droneHost)) {
-          return {
-            ok: false,
-            rtt: null,
-            reason: `非ローカルホスト拒否 (${state.config.droneHost})`,
-          };
-        }
-
-        const targetUrl = resolveProbeTargetUrl();
-        const controller = new AbortController();
-        const timeoutId = setTimeout(() => controller.abort(), state.config.probeTimeout);
-        const startTime = performance.now();
-
-        try {
-          // キャッシュ回避用のクエリ付与（URLパース可能な場合）
-          let finalUrl = targetUrl;
-          try {
-            const u = new URL(targetUrl);
-            u.searchParams.set('_fpv_probe', String(Date.now()));
-            finalUrl = u.toString();
-          } catch (_) {
-            // 相対URLや特殊URLはそのまま使用
-          }
-
-          await fetch(finalUrl, {
-            method: 'GET',
-            mode: 'no-cors',
-            cache: 'no-store',
-            signal: controller.signal,
-          });
-
-          clearTimeout(timeoutId);
-          const rtt = Math.round(performance.now() - startTime);
-          return { ok: true, rtt, reason: 'REACHABLE' };
-        } catch (err) {
-          clearTimeout(timeoutId);
-          const isAbort = err && err.name === 'AbortError';
-          return {
-            ok: false,
-            rtt: null,
-            reason: isAbort ? `タイムアウト (${state.config.probeTimeout}ms)` : 'ローカル疎通不可（未接続/切断）',
-          };
-        }
-      }
-
-      /**
-       * 疎通チェック結果に基づきオンライン/オフライン状態を更新し、
-       * 映像ストリームの表示/自動停止・非表示化を制御する
-       */
-      async function runLinkCheck(sourceLabel = 'POLL') {
-        const result = await probeDroneLink();
-
-        if (result.ok) {
-          const wasOffline = !state.isOnline;
-          state.consecutiveFails = 0;
-          state.isOnline = true;
-          state.lastRttMs = result.rtt;
-
-          updateLinkBadge(true, result.rtt);
-
-          if (wasOffline || !state.isStreaming) {
-            appendLog(`ドローンWi-Fi疎通確認 [${sourceLabel}] RTT=${result.rtt}ms -> ストリーム起動`, 'ok');
-            startStream();
-          }
-        } else {
-          state.consecutiveFails += 1;
-          dom.lockReasonDetail.textContent = `状態: ${result.reason} (失敗 ${state.consecutiveFails}/${state.config.failThreshold})`;
-
-          if (state.consecutiveFails >= state.config.failThreshold) {
-            const wasOnline = state.isOnline || state.isStreaming;
-            state.isOnline = false;
-            state.lastRttMs = null;
-
-            updateLinkBadge(false, null);
-
-            if (wasOnline) {
-              appendLog(`ドローン接続切断/未検出: ${result.reason} -> 映像を自動停止・非表示化`, 'warn');
-              stopStreamAndHide(result.reason);
-            }
-          }
-        }
-      }
-
-      /**
-       * オンライン/オフラインステータスバッジを更新する
-       */
-      function updateLinkBadge(online, rtt) {
-        if (online) {
-          dom.linkStatusBadge.className =
-            'flex items-center gap-2 px-3 py-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-emerald-300 text-xs sm:text-sm font-mono font-semibold transition-colors';
-          dom.linkStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-emerald-400 animate-pulse-fast';
-          dom.linkStatusText.textContent = state.config.simulatorMode
-            ? `SIM ONLINE (${rtt ?? '--'}ms)`
-            : `ONLINE (${rtt ?? '--'}ms)`;
-          dom.hudLinkLabel.textContent = state.config.simulatorMode ? 'SIM LINK' : 'WIFI LINK OK';
-          dom.hudRtt.textContent = rtt != null ? `${rtt}ms` : '--ms';
-        } else {
-          dom.linkStatusBadge.className =
-            'flex items-center gap-2 px-3 py-1.5 rounded-xl border border-rose-500/40 bg-rose-500/10 text-rose-300 text-xs sm:text-sm font-mono font-semibold transition-colors';
-          dom.linkStatusDot.className = 'w-2.5 h-2.5 rounded-full bg-rose-500';
-          dom.linkStatusText.textContent = 'OFFLINE (未接続)';
-        }
-      }
-
-      /**
-       * ドローンWi-Fi接続確認済みの状態で映像ストリームを開始・表示する
-       */
-      function startStream() {
-        // 安全ガード：オンライン状態またはシミュレータモードでなければ絶対に表示しない
-        if (!state.isOnline && !state.config.simulatorMode) {
-          stopStreamAndHide('未接続ガード');
-          return;
-        }
-
-        stopMediaSourcesOnly();
-
-        dom.offlineLockScreen.classList.add('hidden');
-        dom.streamStage.classList.remove('hidden');
-        state.isStreaming = true;
-
-        // HUD初期情報反映
-        dom.hudHost.textContent = state.config.simulatorMode ? 'SIM-192.168.4.1' : state.config.droneHost;
-        dom.hudMode.textContent = state.config.simulatorMode
-          ? 'SIM-FPV'
-          : state.config.streamProtocol.toUpperCase();
-
-        // 操作ボタン有効化
-        dom.btnSnapshot.disabled = false;
-        dom.btnRecord.disabled = false;
-        dom.btnForceStop.disabled = false;
-
-        if (state.config.simulatorMode) {
-          startSimulatorCanvas();
-          return;
-        }
-
-        const proto = state.config.streamProtocol;
-        const url = state.config.streamUrl;
-
-        if (proto === 'mjpeg') {
-          dom.mjpegView.classList.remove('hidden');
-          dom.videoView.classList.add('hidden');
-          dom.simCanvas.classList.add('hidden');
-
-          const sep = url.includes('?') ? '&' : '?';
-          dom.mjpegView.src = `${url}${sep}_t=${Date.now()}`;
-
-          dom.mjpegView.onload = () => {
-            countFrameForFps();
-          };
-          dom.mjpegView.onerror = () => {
-            appendLog('MJPEGストリーム読み込みエラー -> 切断判定へ反映', 'err');
-            state.consecutiveFails += 1;
-            if (state.consecutiveFails >= state.config.failThreshold) {
-              state.isOnline = false;
-              updateLinkBadge(false, null);
-              stopStreamAndHide('MJPEGストリームエラー');
-            }
-          };
-        } else if (proto === 'snapshot') {
-          dom.mjpegView.classList.remove('hidden');
-          dom.videoView.classList.add('hidden');
-          dom.simCanvas.classList.add('hidden');
-
-          const fetchSnapshotFrame = () => {
-            if (!state.isStreaming || !state.isOnline) return;
-            const sep = url.includes('?') ? '&' : '?';
-            const nextImg = new Image();
-            nextImg.crossOrigin = 'anonymous';
-            nextImg.onload = () => {
-              if (!state.isStreaming || !state.isOnline) return;
-              dom.mjpegView.src = nextImg.src;
-              countFrameForFps();
-            };
-            nextImg.onerror = () => {
-              appendLog('スナップショット取得失敗', 'warn');
-            };
-            nextImg.src = `${url}${sep}_snap=${Date.now()}`;
-          };
-
-          fetchSnapshotFrame();
-          state.snapshotTimerId = setInterval(fetchSnapshotFrame, Math.max(250, Math.min(state.config.pollInterval, 1000)));
-        } else if (proto === 'hls') {
-          dom.videoView.classList.remove('hidden');
-          dom.mjpegView.classList.add('hidden');
-          dom.simCanvas.classList.add('hidden');
-
-          if (window.Hls && window.Hls.isSupported()) {
-            const hls = new window.Hls({
-              enableWorker: true,
-              lowLatencyMode: true,
-            });
-            state.hlsInstance = hls;
-            hls.loadSource(url);
-            hls.attachMedia(dom.videoView);
-            hls.on(window.Hls.Events.MANIFEST_PARSED, () => {
-              dom.videoView.play().catch(() => {});
-            });
-            hls.on(window.Hls.Events.ERROR, (_ev, data) => {
-              if (data && data.fatal) {
-                appendLog(`HLS致命的エラー: ${data.type}`, 'err');
-                stopStreamAndHide('HLSストリーム切断');
-              }
-            });
-          } else if (dom.videoView.canPlayType('application/vnd.apple.mpegurl')) {
-            dom.videoView.src = url;
-            dom.videoView.play().catch(() => {});
-          } else {
-            appendLog('このブラウザはHLS再生に対応していません', 'err');
-            stopStreamAndHide('HLS非対応ブラウザ');
-          }
-        } else if (proto === 'webrtc') {
-          // ブラウザ標準 <video> によるWebRTC/HTTPメディアストリーム再生
-          dom.videoView.classList.remove('hidden');
-          dom.mjpegView.classList.add('hidden');
-          dom.simCanvas.classList.add('hidden');
-
-          dom.videoView.src = url;
-          dom.videoView.play().catch((e) => {
-            appendLog(`映像再生開始エラー: ${e.message || e}`, 'warn');
-          });
-          dom.videoView.onerror = () => {
-            appendLog('ビデオストリーム切断または取得エラー', 'err');
-            stopStreamAndHide('ビデオストリーム切断');
-          };
-        }
-      }
-
-      /**
-       * メディアソースやタイマーを停止する（UI表示状態は呼び出し元が制御）
-       */
-      function stopMediaSourcesOnly() {
-        if (state.snapshotTimerId) {
-          clearInterval(state.snapshotTimerId);
-          state.snapshotTimerId = null;
-        }
-        if (state.simAnimFrameId) {
-          cancelAnimationFrame(state.simAnimFrameId);
-          state.simAnimFrameId = null;
-        }
-        if (state.hlsInstance) {
-          try {
-            state.hlsInstance.destroy();
-          } catch (_) {}
-          state.hlsInstance = null;
-        }
-
-        // IMGsrcを空にしてネットワーク通信を停止
-        dom.mjpegView.onload = null;
-        dom.mjpegView.onerror = null;
-        dom.mjpegView.removeAttribute('src');
-        dom.mjpegView.src = '';
-
-        // VIDEOを停止・解放
-        dom.videoView.onerror = null;
-        try {
-          dom.videoView.pause();
-        } catch (_) {}
-        dom.videoView.removeAttribute('src');
-        dom.videoView.src = '';
-        try {
-          dom.videoView.load();
-        } catch (_) {}
-
-        // 録画中なら自動停止
-        if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
-          stopRecording();
-        }
-      }
-
-      /**
-       * 映像切断・未接続時にストリームを完全停止し、映像ステージを非表示化する
-       */
-      function stopStreamAndHide(reason = '切断') {
-        state.isStreaming = false;
-        stopMediaSourcesOnly();
-
-        // 映像ステージを隠し、未接続ロック画面を表示
-        dom.streamStage.classList.add('hidden');
-        dom.offlineLockScreen.classList.remove('hidden');
-        dom.lockReasonDetail.textContent = `状態: ${reason}（映像停止・非表示化済み）`;
-
-        // 操作ボタン無効化
-        dom.btnSnapshot.disabled = true;
-        dom.btnRecord.disabled = true;
-        dom.btnForceStop.disabled = true;
-        dom.hudFps.textContent = '--';
-      }
-
-      /**
-       * シミュレータモード用のFPVドローン映像をCanvasに描画する
-       */
-      function startSimulatorCanvas() {
-        dom.simCanvas.classList.remove('hidden');
-        dom.mjpegView.classList.add('hidden');
-        dom.videoView.classList.add('hidden');
-
-        const canvas = dom.simCanvas;
-        const ctx = canvas.getContext('2d');
-        if (!ctx) return;
-
-        const resizeCanvas = () => {
-          const rect = canvas.getBoundingClientRect();
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          canvas.width = Math.max(1, Math.floor(rect.width * dpr));
-          canvas.height = Math.max(1, Math.floor(rect.height * dpr));
-        };
-        resizeCanvas();
-
-        const startT = performance.now();
-
-        const renderFrame = (now) => {
-          if (!state.isStreaming || !state.config.simulatorMode) return;
-          const t = (now - startT) / 1000;
-          const w = canvas.width;
-          const h = canvas.height;
-
-          // 空と地面のグラデーション（ドローン飛行イメージ）
-          const skyGrad = ctx.createLinearGradient(0, 0, 0, h * 0.62);
-          skyGrad.addColorStop(0, '#09192f');
-          skyGrad.addColorStop(1, '#164e63');
-          ctx.fillStyle = skyGrad;
-          ctx.fillRect(0, 0, w, h * 0.62);
-
-          const groundGrad = ctx.createLinearGradient(0, h * 0.62, 0, h);
-          groundGrad.addColorStop(0, '#132a1e');
-          groundGrad.addColorStop(1, '#07110c');
-          ctx.fillStyle = groundGrad;
-          ctx.fillRect(0, h * 0.62, w, h * 0.38);
-
-          // 流れるフィールドライン（速度感演出）
-          ctx.strokeStyle = 'rgba(52, 211, 153, 0.22)';
-          ctx.lineWidth = Math.max(1, w * 0.0018);
-          const horizonY = h * 0.62;
-          const centerX = w * 0.5 + Math.sin(t * 0.8) * (w * 0.06);
-
-          for (let i = -6; i <= 6; i++) {
-            ctx.beginPath();
-            ctx.moveTo(centerX + i * (w * 0.03), horizonY);
-            ctx.lineTo(w * 0.5 + i * (w * 0.22), h);
-            ctx.stroke();
-          }
-
-          const scrollOffset = (t * 140) % (h * 0.25);
-          for (let r = 0; r < 5; r++) {
-            const y = horizonY + ((r * (h * 0.08) + scrollOffset) % (h * 0.38));
-            ctx.beginPath();
-            ctx.moveTo(0, y);
-            ctx.lineTo(w, y);
-            ctx.stroke();
-          }
-
-          // 遠景ゲート/障害物マーカー
-          const gateX = w * 0.5 + Math.cos(t * 1.1) * (w * 0.14);
-          const gateY = horizonY - Math.abs(Math.sin(t * 0.7)) * (h * 0.12);
-          const gateSize = Math.max(24, w * 0.055);
-          ctx.strokeStyle = 'rgba(251, 191, 36, 0.75)';
-          ctx.lineWidth = 2.5;
-          ctx.strokeRect(gateX - gateSize / 2, gateY - gateSize / 2, gateSize, gateSize);
-
-          // 疑似テレメトリOSD値更新
-          const alt = (10 + Math.sin(t * 0.9) * 4.5).toFixed(1);
-          const spd = Math.round(28 + Math.cos(t * 1.2) * 9);
-          const volt = (15.6 - ((t % 60) / 60) * 0.8).toFixed(1);
-          const pct = Math.max(15, Math.round(88 - ((t % 60) / 60) * 35));
-          const rssi = Math.round(-48 - Math.abs(Math.sin(t * 0.5)) * 14);
-
-          dom.hudAlt.textContent = `${alt}m`;
-          dom.hudSpd.textContent = `${spd}km/h`;
-          dom.hudBatt.textContent = `${volt}V (${pct}%)`;
-          dom.hudRssi.textContent = `${rssi}dBm`;
-
-          countFrameForFps();
-          state.simAnimFrameId = requestAnimationFrame(renderFrame);
-        };
-
-        state.simAnimFrameId = requestAnimationFrame(renderFrame);
-      }
-
-      /**
-       * 簡易FPS計測
-       */
-      function countFrameForFps() {
-        state.frameCounter += 1;
-        const now = performance.now();
-        const elapsed = now - state.lastFpsCalcTime;
-        if (elapsed >= 800) {
-          state.currentFps = Math.round((state.frameCounter * 1000) / elapsed);
-          dom.hudFps.textContent = String(state.currentFps);
-          state.frameCounter = 0;
-          state.lastFpsCalcTime = now;
-        }
-      }
-
-      /**
-       * 現在の映像フレームからスナップショットPNGをダウンロード保存する
-       */
-      function captureSnapshot() {
-        if (!state.isStreaming) {
-          showToast('映像ストリームがアクティブではありません。', 'warn');
-          return;
-        }
-
-        try {
-          const tempCanvas = document.createElement('canvas');
-          let sourceEl = null;
-          let srcW = 1280;
-          let srcH = 720;
-
-          if (state.config.simulatorMode) {
-            sourceEl = dom.simCanvas;
-            srcW = dom.simCanvas.width;
-            srcH = dom.simCanvas.height;
-          } else if (!dom.videoView.classList.contains('hidden') && dom.videoView.videoWidth > 0) {
-            sourceEl = dom.videoView;
-            srcW = dom.videoView.videoWidth;
-            srcH = dom.videoView.videoHeight;
-          } else if (!dom.mjpegView.classList.contains('hidden') && dom.mjpegView.naturalWidth > 0) {
-            sourceEl = dom.mjpegView;
-            srcW = dom.mjpegView.naturalWidth;
-            srcH = dom.mjpegView.naturalHeight;
-          }
-
-          if (!sourceEl) {
-            showToast('スナップショットを取得できる映像フレームがありません（CORS制限や読込中）。', 'warn');
-            return;
-          }
-
-          tempCanvas.width = srcW;
-          tempCanvas.height = srcH;
-          const ctx = tempCanvas.getContext('2d');
-          ctx.drawImage(sourceEl, 0, 0, srcW, srcH);
-
-          tempCanvas.toBlob((blob) => {
-            if (!blob) {
-              showToast('画像生成に失敗しました。', 'error');
-              return;
-            }
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-            a.href = url;
-            a.download = `fpv-snapshot-${stamp}.png`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 1500);
-
-            appendLog(`スナップショット保存完了 (${srcW}x${srcH})`, 'ok');
-            showToast('スナップショットを保存しました。', 'success');
-          }, 'image/png');
-        } catch (err) {
-          appendLog(`スナップショット取得エラー: ${err.message || err}`, 'err');
-          showToast('スナップショットの保存に失敗しました（クロスオリジン制限の可能性があります）。', 'error');
-        }
-      }
-
-      /**
-       * CanvasまたはVideoから録画を開始/停止する
-       */
-      function toggleRecording() {
-        if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
-          stopRecording();
-          return;
-        }
-
-        if (!state.isStreaming) {
-          showToast('ストリーム接続中のみ録画できます。', 'warn');
-          return;
-        }
-
-        try {
-          let streamToRecord = null;
-          if (state.config.simulatorMode && typeof dom.simCanvas.captureStream === 'function') {
-            streamToRecord = dom.simCanvas.captureStream(30);
-          } else if (!dom.videoView.classList.contains('hidden') && typeof dom.videoView.captureStream === 'function') {
-            streamToRecord = dom.videoView.captureStream(30);
-          } else if (!dom.mjpegView.classList.contains('hidden')) {
-            // MJPEG/スナップショットは合成Canvas経由で録画
-            const recCanvas = document.createElement('canvas');
-            recCanvas.width = 1280;
-            recCanvas.height = 720;
-            const rCtx = recCanvas.getContext('2d');
-            const drawLoop = () => {
-              if (!state.mediaRecorder || state.mediaRecorder.state === 'inactive') return;
-              if (dom.mjpegView.naturalWidth > 0) {
-                rCtx.drawImage(dom.mjpegView, 0, 0, recCanvas.width, recCanvas.height);
-              }
-              requestAnimationFrame(drawLoop);
-            };
-            requestAnimationFrame(drawLoop);
-            streamToRecord = recCanvas.captureStream(20);
-          }
-
-          if (!streamToRecord) {
-            showToast('このブラウザ/ストリーム方式では録画ストリームを取得できません。', 'warn');
-            return;
-          }
-
-          const mimeCandidates = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm'];
-          const mimeType = mimeCandidates.find((m) => window.MediaRecorder && MediaRecorder.isTypeSupported(m)) || '';
-
-          state.recordedChunks = [];
-          const recorder = mimeType
-            ? new MediaRecorder(streamToRecord, { mimeType })
-            : new MediaRecorder(streamToRecord);
-
-          recorder.ondataavailable = (e) => {
-            if (e.data && e.data.size > 0) {
-              state.recordedChunks.push(e.data);
-            }
-          };
-
-          recorder.onstop = () => {
-            const blob = new Blob(state.recordedChunks, { type: mimeType || 'video/webm' });
-            const url = URL.createObjectURL(blob);
-            const a = document.createElement('a');
-            const stamp = new Date().toISOString().replace(/[:.]/g, '-');
-            a.href = url;
-            a.download = `fpv-record-${stamp}.webm`;
-            document.body.appendChild(a);
-            a.click();
-            a.remove();
-            setTimeout(() => URL.revokeObjectURL(url), 2000);
-            appendLog('録画ファイルを保存しました (.webm)', 'ok');
-          };
-
-          recorder.start(250);
-          state.mediaRecorder = recorder;
-          state.recStartTime = Date.now();
-
-          dom.recBtnLabel.textContent = '録画停止';
-          dom.recBtnDot.classList.add('animate-pulse-fast');
-          dom.hudRecIndicator.classList.remove('hidden');
-          dom.hudRecIndicator.classList.add('flex');
-
-          state.recTimerId = setInterval(() => {
-            const sec = Math.floor((Date.now() - state.recStartTime) / 1000);
-            const mm = String(Math.floor(sec / 60)).padStart(2, '0');
-            const ss = String(sec % 60).padStart(2, '0');
-            dom.hudRecTimer.textContent = `${mm}:${ss}`;
-          }, 500);
-
-          appendLog('録画を開始しました', 'info');
-          showToast('録画を開始しました。', 'info');
-        } catch (err) {
-          appendLog(`録画開始エラー: ${err.message || err}`, 'err');
-          showToast('録画を開始できませんでした。', 'error');
-        }
-      }
-
-      /**
-       * 録画を停止する
-       */
-      function stopRecording() {
-        if (state.recTimerId) {
-          clearInterval(state.recTimerId);
-          state.recTimerId = null;
-        }
-        dom.recBtnLabel.textContent = '録画開始';
-        dom.recBtnDot.classList.remove('animate-pulse-fast');
-        dom.hudRecIndicator.classList.add('hidden');
-        dom.hudRecIndicator.classList.remove('flex');
-        dom.hudRecTimer.textContent = '00:00';
-
-        if (state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
-          try {
-            state.mediaRecorder.stop();
-          } catch (_) {}
-        }
-        state.mediaRecorder = null;
-      }
-
-      /**
-       * HUD表示状態を切り替える
-       */
-      function applyHudVisibility() {
-        if (state.config.hudEnabled) {
-          dom.hudOverlay.classList.remove('hidden');
-          dom.hudScanline.classList.remove('hidden');
-          dom.hudToggleLabel.textContent = 'HUD: ON';
-        } else {
-          dom.hudOverlay.classList.add('hidden');
-          dom.hudScanline.classList.add('hidden');
-          dom.hudToggleLabel.textContent = 'HUD: OFF';
-        }
-      }
-
-      /**
-       * シミュレータモード切替ボタンの表示を更新する
-       */
-      function applySimToggleUi() {
-        if (state.config.simulatorMode) {
-          dom.simToggleLabel.textContent = 'SIM: ON';
-          dom.btnSimToggle.className =
-            'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-semibold border border-amber-400 bg-amber-400/20 text-amber-200 hover:bg-amber-400/30 transition flex items-center gap-1.5 cursor-pointer';
-        } else {
-          dom.simToggleLabel.textContent = 'SIM: OFF';
-          dom.btnSimToggle.className =
-            'px-3 py-1.5 rounded-xl text-xs sm:text-sm font-medium border border-amber-500/40 bg-amber-500/10 text-amber-300 hover:bg-amber-500/20 transition flex items-center gap-1.5 cursor-pointer';
-        }
-      }
-
-      /**
-       * 定期ポーリングタイマーを再設定する
-       */
-      function restartPollingTimer() {
-        if (state.pollTimerId) {
-          clearInterval(state.pollTimerId);
-          state.pollTimerId = null;
-        }
-
-        if (state.config.autoMonitor) {
-          state.pollTimerId = setInterval(() => {
-            runLinkCheck('AUTO');
-          }, state.config.pollInterval);
-        }
-      }
-
-      /**
-       * シミュレータモードをON/OFF切り替える
-       */
-      function setSimulatorMode(enabled) {
-        state.config.simulatorMode = Boolean(enabled);
-        state.consecutiveFails = 0;
-        saveConfig();
-        applySimToggleUi();
-
-        if (state.config.simulatorMode) {
-          appendLog('シミュレータモードを有効化 -> 仮想ドローンWi-Fiリンク起動', 'warn');
-          showToast('シミュレータモードON：テスト映像を表示します。', 'warn');
-          runLinkCheck('SIM');
-        } else {
-          appendLog('シミュレータモードを無効化 -> 実機Wi-Fiローカル疎通監視へ復帰', 'info');
-          showToast('シミュレータモードOFF：実機ドローンWi-Fiを確認します。', 'info');
-          state.isOnline = false;
-          updateLinkBadge(false, null);
-          stopStreamAndHide('シミュレータ解除');
-          runLinkCheck('REAL-LINK');
-        }
-      }
-
-      /**
-       * HUD時計を毎秒更新する
-       */
-      setInterval(() => {
-        const now = new Date();
-        dom.hudClock.textContent = now.toTimeString().split(' ')[0];
-      }, 1000);
-
-      // ウィンドウリサイズ時にシミュレータCanvasサイズを再調整
-      window.addEventListener('resize', () => {
-        if (state.isStreaming && state.config.simulatorMode) {
-          const rect = dom.simCanvas.getBoundingClientRect();
-          const dpr = Math.min(window.devicePixelRatio || 1, 2);
-          dom.simCanvas.width = Math.max(1, Math.floor(rect.width * dpr));
-          dom.simCanvas.height = Math.max(1, Math.floor(rect.height * dpr));
-        }
-      });
-
-      // ブラウザタブが非表示になったときの安全制御
-      document.addEventListener('visibilitychange', () => {
-        if (document.hidden && state.mediaRecorder && state.mediaRecorder.state !== 'inactive') {
-          stopRecording();
-        }
-      });
-
-      // イベントリスナー登録
-      dom.configForm.addEventListener('submit', (e) => {
-        e.preventDefault();
-        if (!applyFormToConfig()) return;
-        state.consecutiveFails = 0;
-        appendLog(`設定を更新: HOST=${state.config.droneHost}, PROTO=${state.config.streamProtocol}`, 'info');
-        showToast('設定を保存し、疎通チェックを実行します。', 'success');
-        restartPollingTimer();
-        runLinkCheck('MANUAL-SAVE');
-      });
-
-      dom.btnResetDefaults.addEventListener('click', () => {
-        state.config = { ...DEFAULT_CONFIG };
-        saveConfig();
-        syncFormFromConfig();
-        restartPollingTimer();
-        appendLog('設定を初期値へリセットしました', 'info');
-        showToast('設定を初期値に戻しました。', 'info');
-        runLinkCheck('RESET');
-      });
-
-      dom.btnRetryNow.addEventListener('click', () => {
-        state.consecutiveFails = 0;
-        appendLog('手動疎通チェックを実行中...', 'info');
-        runLinkCheck('MANUAL');
-      });
-
-      dom.btnSimToggle.addEventListener('click', () => {
-        setSimulatorMode(!state.config.simulatorMode);
-      });
-
-      dom.btnEnableSimCta.addEventListener('click', () => {
-        setSimulatorMode(true);
-      });
-
-      dom.btnSnapshot.addEventListener('click', captureSnapshot);
-      dom.btnRecord.addEventListener('click', toggleRecording);
-
-      dom.btnHudToggle.addEventListener('click', () => {
-        state.config.hudEnabled = !state.config.hudEnabled;
-        saveConfig();
-        applyHudVisibility();
-      });
-
-      dom.btnForceStop.addEventListener('click', () => {
-        state.isOnline = false;
-        updateLinkBadge(false, null);
-        stopStreamAndHide('手動ストリーム停止');
-        appendLog('ユーザー操作により映像ストリームを停止・非表示化しました', 'warn');
-      });
-
-      dom.btnClearLog.addEventListener('click', () => {
-        dom.eventLog.innerHTML = '';
-        state.logCount = 0;
-        dom.logCount.textContent = '0';
-      });
-
-      // 初期化処理
-      syncFormFromConfig();
-      updateLinkBadge(false, null);
-      stopStreamAndHide('起動時未接続');
-      appendLog('FPV Wi-Fi Link Viewer 初期化完了（ローカルIP疎通ガード有効）', 'info');
-      restartPollingTimer();
-      runLinkCheck('INIT');
-    })();
+      updateSelectionDisplay();
+      probeStream();
+    });
+
+    ssidInput.addEventListener("input", updateSelectionDisplay);
+    streamUrlInput.addEventListener("input", updateSelectionDisplay);
+
+    checkNowBtn.addEventListener("click", probeStream);
+
+    stopBtn.addEventListener("click", () => {
+      setDisconnected("停止中（未接続）");
+    });
+
+    window.addEventListener("online", probeStream);
+    window.addEventListener("offline", () => {
+      setDisconnected("オフライン（Wi-Fi切断）");
+    });
+
+    updateSelectionDisplay();
+    probeStream();
+    monitorTimer = setInterval(probeStream, 5000);
   </script>
 </body>
 </html>
