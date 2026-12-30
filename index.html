@@ -10,6 +10,8 @@
       width: 100%;
       height: 100%;
       background: #000;
+      color: #fff;
+      font-family: monospace, sans-serif;
       overflow: hidden;
     }
     #view {
@@ -32,14 +34,39 @@
     #view.show #frm.on {
       display: block;
     }
-    #connectBtn {
+    #hud {
       position: fixed;
-      right: 12px;
-      bottom: 12px;
-      z-index: 10;
-      padding: 8px 14px;
-      font-size: 14px;
-      background: rgba(30, 30, 30, 0.85);
+      left: 8px;
+      top: 8px;
+      right: 8px;
+      max-height: 42%;
+      z-index: 20;
+      background: rgba(0, 0, 0, 0.78);
+      border: 1px solid #444;
+      padding: 6px 8px;
+      font-size: 11px;
+      line-height: 1.35;
+      overflow-y: auto;
+      white-space: pre-wrap;
+      word-break: break-all;
+      user-select: text;
+    }
+    #hud.hidden {
+      display: none;
+    }
+    #bar {
+      position: fixed;
+      right: 10px;
+      bottom: 10px;
+      z-index: 30;
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+    }
+    button {
+      padding: 7px 12px;
+      font-size: 13px;
+      background: rgba(30, 30, 30, 0.9);
       color: #fff;
       border: 1px solid #666;
       border-radius: 4px;
@@ -53,14 +80,24 @@
     <video id="vid" autoplay muted playsinline></video>
     <iframe id="frm"></iframe>
   </div>
-  <button id="connectBtn" type="button">接続(反映)</button>
+
+  <div id="hud"></div>
+
+  <div id="bar">
+    <button id="connectBtn" type="button">接続(反映)</button>
+    <button id="copyBtn" type="button">ログコピー</button>
+    <button id="toggleHudBtn" type="button">ログ表示/隠す</button>
+  </div>
 
   <script>
     const view = document.getElementById("view");
     const img = document.getElementById("img");
     const vid = document.getElementById("vid");
     const frm = document.getElementById("frm");
+    const hud = document.getElementById("hud");
     const connectBtn = document.getElementById("connectBtn");
+    const copyBtn = document.getElementById("copyBtn");
+    const toggleHudBtn = document.getElementById("toggleHudBtn");
 
     const CANDIDATES = [
       { type: "img", url: "http://192.168.4.1/stream" },
@@ -83,6 +120,58 @@
 
     let activeEntry = null;
     let checking = false;
+    let progressText = "未実行";
+    const logs = [];
+
+    function nowTime() {
+      const d = new Date();
+      return d.toTimeString().split(" ")[0] + "." + String(d.getMilliseconds()).padStart(3, "0");
+    }
+
+    function addLog(level, msg) {
+      logs.push(`[${nowTime()}] [${level}] ${msg}`);
+      if (logs.length > 200) logs.shift();
+      renderHud();
+    }
+
+    function getFullReport() {
+      return [
+        `URL: ${location.href}`,
+        `PROTOCOL: ${location.protocol}`,
+        `ONLINE: ${String(navigator.onLine)}`,
+        `PROGRESS: ${progressText}`,
+        "--- LOGS ---",
+        ...logs
+      ].join("\n");
+    }
+
+    function renderHud() {
+      hud.textContent = `進捗: ${progressText}\n` + logs.slice(-25).join("\n");
+    }
+
+    async function copyReport() {
+      const text = getFullReport();
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+          addLog("INFO", "クリップボードへコピー完了");
+          return;
+        }
+      } catch (e) {
+        addLog("ERR", `clipboard失敗: ${e && e.message ? e.message : e}`);
+      }
+      const ta = document.createElement("textarea");
+      ta.value = text;
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand("copy");
+        addLog("INFO", "execCommandでコピー完了");
+      } catch (e2) {
+        addLog("ERR", `コピー失敗: ${e2 && e2.message ? e2.message : e2}`);
+      }
+      ta.remove();
+    }
 
     function clearDisplay() {
       activeEntry = null;
@@ -114,7 +203,7 @@
         frm.removeAttribute("src");
         vid.classList.add("on");
         vid.src = entry.url;
-        vid.play().catch(() => {});
+        vid.play().catch((e) => addLog("ERR", `video.play失敗: ${e && e.message ? e.message : e}`));
       } else if (entry.type === "frm") {
         img.removeAttribute("src");
         vid.pause();
@@ -129,6 +218,8 @@
         const sep = entry.url.includes("?") ? "&" : "?";
         img.src = `${entry.url}${sep}t=${Date.now()}`;
       }
+      progressText = `表示中 (${entry.type.toUpperCase()}) ${entry.url}`;
+      addLog("OK", `映像反映: ${entry.type} -> ${entry.url}`);
     }
 
     function testImage(url, timeoutMs = 1500) {
@@ -138,8 +229,10 @@
         const timer = setTimeout(() => {
           if (!finished) {
             finished = true;
+            probe.onload = null;
+            probe.onerror = null;
             probe.src = "";
-            resolve(false);
+            resolve({ ok: false, reason: `TIMEOUT(${timeoutMs}ms)` });
           }
         }, timeoutMs);
 
@@ -147,7 +240,7 @@
           if (!finished) {
             finished = true;
             clearTimeout(timer);
-            resolve(true);
+            resolve({ ok: true, reason: `LOAD(${probe.naturalWidth}x${probe.naturalHeight})` });
           }
         };
 
@@ -155,7 +248,7 @@
           if (!finished) {
             finished = true;
             clearTimeout(timer);
-            resolve(false);
+            resolve({ ok: false, reason: "IMG_ERROR(接続拒否/到達不可/MixedContent)" });
           }
         };
 
@@ -172,11 +265,18 @@
         probe.preload = "metadata";
         let finished = false;
 
+        const cleanup = () => {
+          probe.onloadeddata = null;
+          probe.onerror = null;
+          probe.removeAttribute("src");
+          probe.load();
+        };
+
         const timer = setTimeout(() => {
           if (!finished) {
             finished = true;
-            probe.src = "";
-            resolve(false);
+            cleanup();
+            resolve({ ok: false, reason: `TIMEOUT(${timeoutMs}ms)` });
           }
         }, timeoutMs);
 
@@ -184,8 +284,8 @@
           if (!finished) {
             finished = true;
             clearTimeout(timer);
-            probe.src = "";
-            resolve(true);
+            cleanup();
+            resolve({ ok: true, reason: "LOADEDDATA" });
           }
         };
 
@@ -193,8 +293,9 @@
           if (!finished) {
             finished = true;
             clearTimeout(timer);
-            probe.src = "";
-            resolve(false);
+            const code = probe.error ? probe.error.code : "unknown";
+            cleanup();
+            resolve({ ok: false, reason: `VID_ERROR(code=${code})` });
           }
         };
 
@@ -218,7 +319,7 @@
           if (!finished) {
             finished = true;
             cleanup();
-            resolve(false);
+            resolve({ ok: false, reason: `TIMEOUT(${timeoutMs}ms)` });
           }
         }, timeoutMs);
 
@@ -227,7 +328,7 @@
             finished = true;
             clearTimeout(timer);
             cleanup();
-            resolve(true);
+            resolve({ ok: true, reason: "IFRAME_LOAD" });
           }
         };
 
@@ -236,7 +337,7 @@
             finished = true;
             clearTimeout(timer);
             cleanup();
-            resolve(false);
+            resolve({ ok: false, reason: "IFRAME_ERROR" });
           }
         };
 
@@ -258,44 +359,73 @@
       try {
         if (forceReset) {
           clearDisplay();
+          addLog("INFO", "手動で再接続/反映を実行");
         }
 
         if (activeEntry) {
-          const stillOk = await testCandidate(activeEntry);
-          if (stillOk) {
+          progressText = `維持確認中: ${activeEntry.url}`;
+          renderHud();
+          const res = await testCandidate(activeEntry);
+          if (res.ok) {
             if (activeEntry.type === "img") {
               const sep = activeEntry.url.includes("?") ? "&" : "?";
               img.src = `${activeEntry.url}${sep}t=${Date.now()}`;
             }
+            progressText = `接続維持中 (${activeEntry.type.toUpperCase()}) ${activeEntry.url}`;
+            renderHud();
             return;
           }
+          addLog("ERR", `既存ストリーム失敗 (${activeEntry.url}): ${res.reason}`);
           clearDisplay();
         }
 
-        for (const entry of CANDIDATES) {
-          const ok = await testCandidate(entry);
-          if (ok) {
+        for (let i = 0; i < CANDIDATES.length; i++) {
+          const entry = CANDIDATES[i];
+          progressText = `試行中 [${i + 1}/${CANDIDATES.length}] (${entry.type}) ${entry.url}`;
+          renderHud();
+          const res = await testCandidate(entry);
+          if (res.ok) {
+            addLog("OK", `到達成功 [${i + 1}/${CANDIDATES.length}] (${entry.type}) ${entry.url} -> ${res.reason}`);
             applyFeed(entry);
             return;
           }
+          addLog("ERR", `失敗 [${i + 1}/${CANDIDATES.length}] (${entry.type}) ${entry.url} -> ${res.reason}`);
         }
 
+        progressText = `全${CANDIDATES.length}件失敗（未反映）`;
         clearDisplay();
+        renderHud();
       } finally {
         checking = false;
       }
     }
 
+    window.addEventListener("error", (ev) => {
+      addLog("ERR", `window.error: ${ev.message} @ ${ev.filename}:${ev.lineno}`);
+    });
+
+    window.addEventListener("unhandledrejection", (ev) => {
+      addLog("ERR", `unhandledrejection: ${ev.reason}`);
+    });
+
     connectBtn.addEventListener("click", () => {
       syncWithWifi(true);
     });
 
+    copyBtn.addEventListener("click", copyReport);
+
+    toggleHudBtn.addEventListener("click", () => {
+      hud.classList.toggle("hidden");
+    });
+
     img.addEventListener("error", () => {
+      addLog("ERR", `img要素エラー: ${activeEntry ? activeEntry.url : ""}`);
       clearDisplay();
       syncWithWifi();
     });
 
     vid.addEventListener("error", () => {
+      addLog("ERR", `vid要素エラー: ${activeEntry ? activeEntry.url : ""}`);
       clearDisplay();
       syncWithWifi();
     });
@@ -304,6 +434,7 @@
       if (!document.hidden) syncWithWifi();
     });
 
+    addLog("INFO", `初期化完了 (protocol=${location.protocol}, online=${navigator.onLine})`);
     setInterval(() => syncWithWifi(), 1500);
     syncWithWifi();
   </script>
