@@ -35,7 +35,7 @@
 
     .viewer-shell {
       display: grid;
-      grid-template-rows: auto 1fr auto;
+      grid-template-rows: auto 1fr auto auto;
       width: 100vw;
       height: 100vh;
       padding: 10px;
@@ -134,6 +134,54 @@
       background: #2c343e;
     }
 
+    /* エラーログ領域 */
+    .log-panel {
+      border: 1px solid var(--border-hairline);
+      background: #0d1013;
+      max-height: 130px;
+      display: flex;
+      flex-direction: column;
+    }
+
+    .log-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      padding: 4px 10px;
+      border-bottom: 1px solid var(--border-hairline);
+      background: #171b20;
+      font-size: 11px;
+      color: var(--text-muted);
+    }
+
+    .btn-log-clear {
+      font-family: var(--font-mono);
+      font-size: 10px;
+      color: var(--text-primary);
+      background: #222830;
+      border: 1px solid var(--border-hairline);
+      padding: 2px 8px;
+      cursor: pointer;
+    }
+
+    .log-list {
+      list-style: none;
+      overflow-y: auto;
+      padding: 6px 10px;
+      font-size: 11px;
+      line-height: 1.45;
+      user-select: text;
+    }
+
+    .log-entry {
+      margin-bottom: 2px;
+      word-break: break-word;
+    }
+
+    .log-info { color: var(--text-muted); }
+    .log-warn { color: var(--accent-warn); }
+    .log-err { color: var(--accent-err); }
+
     .bottom-bar {
       display: flex;
       flex-wrap: wrap;
@@ -185,9 +233,19 @@
         <div class="action-row">
           <button type="button" class="btn-action" id="markWifiConnectedBtn">D70のWi-Fiに接続済みにする</button>
           <button type="button" class="btn-action" id="resetDisconnectedBtn">未接続に戻す</button>
+          <button type="button" class="btn-action" id="reportReceiveErrorBtn">受信エラーを記録</button>
         </div>
       </div>
     </main>
+
+    <!-- エラーログ -->
+    <section class="log-panel" aria-label="エラーログ">
+      <div class="log-header">
+        <span>ERROR / EVENT LOG</span>
+        <button type="button" class="btn-log-clear" id="clearLogBtn">ログ消去</button>
+      </div>
+      <ul class="log-list" id="logList"></ul>
+    </section>
 
     <!-- 下部：映像解像度・フレームレート / 通信遅延 / 全画面切替 -->
     <footer class="bottom-bar">
@@ -236,13 +294,32 @@
       overlayChecks: document.getElementById('overlayChecks'),
       resFps: document.getElementById('resFpsText'),
       latency: document.getElementById('latencyText'),
+      logList: document.getElementById('logList'),
+      clearLogBtn: document.getElementById('clearLogBtn'),
       markWifiConnectedBtn: document.getElementById('markWifiConnectedBtn'),
       resetDisconnectedBtn: document.getElementById('resetDisconnectedBtn'),
+      reportReceiveErrorBtn: document.getElementById('reportReceiveErrorBtn'),
       fullscreenBtn: document.getElementById('fullscreenBtn')
     };
 
     let frameCount = 0;
     let lastFpsTick = performance.now();
+    let waitingTimer = null;
+
+    function formatTime(date = new Date()) {
+      const hh = String(date.getHours()).padStart(2, '0');
+      const mm = String(date.getMinutes()).padStart(2, '0');
+      const ss = String(date.getSeconds()).padStart(2, '0');
+      return `${hh}:${mm}:${ss}`;
+    }
+
+    function appendLog(level, message) {
+      const li = document.createElement('li');
+      li.className = `log-entry log-${level}`;
+      li.textContent = `[${formatTime()}] [${level.toUpperCase()}] ${message}`;
+      el.logList.appendChild(li);
+      el.logList.scrollTop = el.logList.scrollHeight;
+    }
 
     function setConnState(state) {
       el.connState.textContent = state;
@@ -274,21 +351,33 @@
       }
     }
 
-    // D70のWi-Fiに切り替えたときの処理（HTTP応答の有無で失敗扱いしない）
     function onWifiSwitchedToD70() {
       setConnState(STATES.WIFI_CONNECTED);
       setStreamState(
         STATES.WAITING_STREAM,
-        'D70のWi-Fi接続済みとして扱っています。映像ストリームの受信待機中です。',
+        'D70のWi-Fi接続済みとして扱っています。映像ストリームの受信処理が未接続のため待機中です。',
         [
-          'ブラウザからはSSID名やWi-Fi切替完了を自動検知できないため、接続済みへ切り替えました',
+          '映像ストリームの送信先IP・ポート・プロトコル・コーデックが未確定で、受信処理が繋がっていません',
           `端末のIPが ${D70_INFO.clientIp}（ゲートウェイ ${D70_INFO.gateway}）になっているか確認する`,
-          '映像送信先・ポート・プロトコル・コーデックが判明したら、受信処理を接続して映像を表示します'
+          '判明した受信エンドポイントまたはローカル中継を接続すると映像受信へ進めます'
         ]
       );
+      appendLog('info', `D70 Wi-Fi接続済みへ切替（GW:${D70_INFO.gateway} / Client:${D70_INFO.clientIp}）`);
+      appendLog('warn', '映像受信エンドポイント未設定のため受信待機中（自動再生は未接続）');
+
+      if (waitingTimer) clearTimeout(waitingTimer);
+      waitingTimer = setTimeout(() => {
+        if (el.streamState.textContent === STATES.WAITING_STREAM) {
+          appendLog('err', '受信待機が継続中：D70の映像ポート・通信方式・パケット構造が未確定で受信処理が開始されていません');
+        }
+      }, 15000);
     }
 
     function onDisconnected() {
+      if (waitingTimer) {
+        clearTimeout(waitingTimer);
+        waitingTimer = null;
+      }
       setConnState(STATES.DISCONNECTED);
       setStreamState(
         STATES.WAITING_STREAM,
@@ -298,6 +387,20 @@
           '切り替え後、「D70のWi-Fiに接続済みにする」を押して接続済み状態にする'
         ]
       );
+      appendLog('warn', 'D70未接続状態に設定');
+    }
+
+    function onReceiveError(reason = '映像ストリームを受信できませんでした') {
+      setStreamState(
+        STATES.RECEIVE_ERROR,
+        reason,
+        [
+          `端末がD70のWi-Fi（ゲートウェイ ${D70_INFO.gateway}）に接続されているか確認する`,
+          'http://172.16.10.1 や 8080/8000 で応答がないため、実際の送信ポート・プロトコルを確認する',
+          'ブラウザが直接受信できない形式の場合は、中継プロセスや受信URLの状態を確認する'
+        ]
+      );
+      appendLog('err', reason);
     }
 
     function updateTelemetry({ width, height, latencyMs }) {
@@ -334,37 +437,42 @@
           } else if (el.shell.requestFullscreen) {
             await el.shell.requestFullscreen();
           }
+          appendLog('info', '全画面表示に切り替え');
         } else {
           if (document.exitFullscreen) {
             await document.exitFullscreen();
           } else if (document.webkitExitFullscreen) {
             document.webkitExitFullscreen();
           }
+          appendLog('info', '全画面表示を解除');
         }
-      } catch (_) {
-        // 全画面が制限されている環境ではエラーを握りつぶす
+      } catch (err) {
+        appendLog('err', `全画面切替エラー：${err && err.message ? err.message : '操作が制限されています'}`);
       }
     }
 
-    el.markWifiConnectedBtn.addEventListener('click', onWifiSwitchedToD70);
-    el.resetDisconnectedBtn.addEventListener('click', onDisconnected);
-    el.fullscreenBtn.addEventListener('click', toggleFullscreen);
-
-    // ページ表示・復帰時にD70未接続のままなら接続済みに切り替えるか選べるように案内
-    window.addEventListener('focus', () => {
-      if (el.connState.textContent === STATES.DISCONNECTED) {
-        setStreamState(
-          STATES.WAITING_STREAM,
-          '画面に戻りました。D70のWi-Fiに切り替え済みの場合は「D70のWi-Fiに接続済みにする」を押してください。',
-          [
-            '端末のWi-FiがD70のSSIDに切り替わっているか確認する',
-            '映像ストリームの受信先が未接続のため、映像受信待機中です'
-          ]
-        );
-      }
+    window.addEventListener('error', (event) => {
+      appendLog('err', `スクリプトエラー：${event.message || '不明なエラー'}`);
     });
 
+    window.addEventListener('unhandledrejection', (event) => {
+      const reason = event && event.reason ? (event.reason.message || String(event.reason)) : '非同期処理エラー';
+      appendLog('err', `未処理の非同期エラー：${reason}`);
+    });
+
+    el.markWifiConnectedBtn.addEventListener('click', onWifiSwitchedToD70);
+    el.resetDisconnectedBtn.addEventListener('click', onDisconnected);
+    el.reportReceiveErrorBtn.addEventListener('click', () => {
+      onReceiveError('映像受信エラー：送信先・ポート・映像ストリームが未接続または応答なしです');
+    });
+    el.clearLogBtn.addEventListener('click', () => {
+      el.logList.innerHTML = '';
+      appendLog('info', 'ログを消去しました');
+    });
+    el.fullscreenBtn.addEventListener('click', toggleFullscreen);
+
     onDisconnected();
+    appendLog('info', 'D70 Browser FPV Viewer 初期化完了');
   </script>
 </body>
 </html>
