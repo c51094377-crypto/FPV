@@ -2,396 +2,330 @@
 <html lang="ja">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FPV Camera</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>D70 Browser FPV Viewer</title>
   <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
+    :root {
+      --bg-panel: #121518;
+      --bg-screen: #090b0d;
+      --border-hairline: #2b323b;
+      --text-primary: #e6ecf2;
+      --text-muted: #8b98a5;
+      --accent-ok: #58b878;
+      --accent-warn: #d9a441;
+      --accent-err: #d9534f;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
     html, body {
       width: 100%;
       height: 100%;
-      background: #000;
-      color: #fff;
-      font-family: monospace, sans-serif;
+      background-color: var(--bg-panel);
+      color: var(--text-primary);
+      font-family: var(--font-mono);
       overflow: hidden;
+      user-select: none;
     }
-    #view {
+
+    .viewer-shell {
+      display: grid;
+      grid-template-rows: auto 1fr auto;
+      width: 100vw;
+      height: 100vh;
+      padding: 10px;
+      gap: 8px;
+    }
+
+    /* 上部インジケータ（左上：D70接続状態 / 右上：映像受信状態） */
+    .top-bar {
+      display: flex;
+      justify-content: space-between;
+      align-items: stretch;
+      gap: 8px;
+    }
+
+    .status-box {
+      border: 1px solid var(--border-hairline);
+      background: #171b20;
+      padding: 6px 10px;
+      min-width: 180px;
+    }
+
+    .status-label {
+      font-size: 10px;
+      letter-spacing: 0.08em;
+      color: var(--text-muted);
+      text-transform: uppercase;
+    }
+
+    .status-value {
+      font-size: 13px;
+      font-weight: 600;
+      margin-top: 2px;
+    }
+
+    .state-ok { color: var(--accent-ok); }
+    .state-warn { color: var(--accent-warn); }
+    .state-err { color: var(--accent-err); }
+
+    /* 中央：大型カメラ映像エリア */
+    .stage {
       position: relative;
-      width: 100%;
-      height: 100%;
+      border: 1px solid var(--border-hairline);
+      background: var(--bg-screen);
       display: flex;
       align-items: center;
       justify-content: center;
+      overflow: hidden;
     }
-    #img, #vid, #frm {
+
+    #videoCanvas, #mjpegStream {
+      max-width: 100%;
+      max-height: 100%;
       width: 100%;
       height: 100%;
-      border: 0;
       object-fit: contain;
       display: none;
     }
-    #view.show #img.on,
-    #view.show #vid.on,
-    #view.show #frm.on {
-      display: block;
+
+    .overlay-message {
+      max-width: 640px;
+      padding: 16px;
+      text-align: left;
+      line-height: 1.55;
+      font-size: 12px;
+      color: var(--text-primary);
     }
-    #hud {
-      position: fixed;
-      left: 8px;
-      top: 8px;
-      right: 8px;
-      max-height: 42%;
-      z-index: 20;
-      background: rgba(0, 0, 0, 0.78);
-      border: 1px solid #444;
-      padding: 6px 8px;
-      font-size: 11px;
-      line-height: 1.35;
-      overflow-y: auto;
-      white-space: pre-wrap;
-      word-break: break-all;
-      user-select: text;
-    }
-    #hud.hidden {
-      display: none;
-    }
-    #bar {
-      position: fixed;
-      right: 10px;
-      bottom: 10px;
-      z-index: 30;
-      display: flex;
-      gap: 6px;
-      flex-wrap: wrap;
-    }
-    button {
-      padding: 7px 12px;
+
+    .overlay-title {
       font-size: 13px;
-      background: rgba(30, 30, 30, 0.9);
-      color: #fff;
-      border: 1px solid #666;
-      border-radius: 4px;
+      font-weight: 700;
+      margin-bottom: 6px;
+    }
+
+    .overlay-checks {
+      margin-top: 8px;
+      padding-left: 18px;
+      color: var(--text-muted);
+    }
+
+    /* 下部：解像度・FPS・通信遅延・全画面切替 */
+    .bottom-bar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      border: 1px solid var(--border-hairline);
+      background: #171b20;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+
+    .telemetry-group {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+    }
+
+    .telemetry-item span.k {
+      color: var(--text-muted);
+      margin-right: 4px;
+    }
+
+    .btn-fullscreen {
+      font-family: var(--font-mono);
+      font-size: 12px;
+      color: var(--text-primary);
+      background: #222830;
+      border: 1px solid var(--border-hairline);
+      padding: 5px 12px;
       cursor: pointer;
+    }
+
+    .btn-fullscreen:hover {
+      background: #2c343e;
     }
   </style>
 </head>
 <body>
-  <div id="view">
-    <img id="img" alt="" />
-    <video id="vid" autoplay muted playsinline></video>
-    <iframe id="frm"></iframe>
-  </div>
+  <div class="viewer-shell" id="viewerShell">
+    <header class="top-bar">
+      <!-- 左上：D70接続状態 -->
+      <section class="status-box" aria-live="polite">
+        <div class="status-label">D70 CONNECTION</div>
+        <div class="status-value state-warn" id="connStateText">D70未接続</div>
+      </section>
 
-  <div id="hud"></div>
+      <!-- 右上：映像受信状態 -->
+      <section class="status-box" aria-live="polite">
+        <div class="status-label">STREAM STATUS</div>
+        <div class="status-value state-warn" id="streamStateText">映像受信待機中</div>
+      </section>
+    </header>
 
-  <div id="bar">
-    <button id="connectBtn" type="button">接続(反映)</button>
-    <button id="copyBtn" type="button">ログコピー</button>
-    <button id="toggleHudBtn" type="button">ログ表示/隠す</button>
+    <!-- 中央：大型カメラ映像 -->
+    <main class="stage" id="stage">
+      <canvas id="videoCanvas"></canvas>
+      <img id="mjpegStream" alt="D70 Camera Stream" />
+      <div class="overlay-message" id="overlayMessage">
+        <div class="overlay-title" id="overlayTitle">状態確認中</div>
+        <div id="overlayBody"></div>
+        <ul class="overlay-checks" id="overlayChecks"></ul>
+      </div>
+    </main>
+
+    <!-- 下部：映像解像度・フレームレート / 通信遅延 / 全画面切替 -->
+    <footer class="bottom-bar">
+      <div class="telemetry-group">
+        <div class="telemetry-item">
+          <span class="k">RES/FPS:</span>
+          <span id="resFpsText">-- x -- / -- fps</span>
+        </div>
+        <div class="telemetry-item">
+          <span class="k">LATENCY:</span>
+          <span id="latencyText">-- ms</span>
+        </div>
+      </div>
+
+      <!-- 右下：映像表示の全画面切り替え -->
+      <button type="button" class="btn-fullscreen" id="fullscreenBtn">全画面切替</button>
+    </footer>
   </div>
 
   <script>
-    const view = document.getElementById("view");
-    const img = document.getElementById("img");
-    const vid = document.getElementById("vid");
-    const frm = document.getElementById("frm");
-    const hud = document.getElementById("hud");
-    const connectBtn = document.getElementById("connectBtn");
-    const copyBtn = document.getElementById("copyBtn");
-    const toggleHudBtn = document.getElementById("toggleHudBtn");
+    // 仕様上必要な状態一覧（操縦・モーター制御は一切実装しない）
+    const STATES = {
+      DISCONNECTED: 'D70未接続',
+      WIFI_CONNECTED: 'Wi-Fi接続済み',
+      WAITING_STREAM: '映像受信待機中',
+      RECEIVING: '映像受信中',
+      RECEIVE_ERROR: '映像受信エラー',
+      UNSUPPORTED_FORMAT: '対応していない映像形式'
+    };
 
-    // 同一オリジン配下・同一ネットワーク内の候補（iframeは映像確定とみなさない）
-    const CANDIDATES = [
-      { type: "img", url: "./stream" },
-      { type: "img", url: "./video" },
-      { type: "img", url: "./cam.mjpg" },
-      { type: "img", url: "./snapshot.jpg" },
-      { type: "img", url: "./jpg" },
-      { type: "vid", url: "./stream" },
-      { type: "vid", url: "./video" },
-      { type: "img", url: "http://192.168.4.1/stream" },
-      { type: "img", url: "http://192.168.4.1:81/stream" },
-      { type: "img", url: "http://192.168.4.1/video" },
-      { type: "img", url: "http://192.168.4.1/cam.mjpg" },
-      { type: "img", url: "http://192.168.4.1/snapshot.jpg" },
-      { type: "img", url: "http://192.168.4.1/jpg" },
-      { type: "img", url: "http://192.168.1.1/stream" },
-      { type: "img", url: "http://192.168.1.1/video" },
-      { type: "img", url: "http://192.168.1.1/snapshot.jpg" },
-      { type: "vid", url: "http://192.168.4.1/stream" },
-      { type: "vid", url: "http://192.168.4.1/video" },
-      { type: "vid", url: "http://192.168.1.1/stream" },
-      { type: "vid", url: "http://192.168.1.1/video" }
-    ];
+    const D70_INFO = {
+      gateway: '172.16.10.1',
+      clientIp: '172.16.10.2',
+      subnet: '255.255.255.0'
+    };
 
-    let activeEntry = null;
-    let checking = false;
-    let progressText = "未実行";
-    const logs = [];
+    const el = {
+      shell: document.getElementById('viewerShell'),
+      stage: document.getElementById('stage'),
+      canvas: document.getElementById('videoCanvas'),
+      mjpeg: document.getElementById('mjpegStream'),
+      connState: document.getElementById('connStateText'),
+      streamState: document.getElementById('streamStateText'),
+      overlay: document.getElementById('overlayMessage'),
+      overlayTitle: document.getElementById('overlayTitle'),
+      overlayBody: document.getElementById('overlayBody'),
+      overlayChecks: document.getElementById('overlayChecks'),
+      resFps: document.getElementById('resFpsText'),
+      latency: document.getElementById('latencyText'),
+      fullscreenBtn: document.getElementById('fullscreenBtn')
+    };
 
-    function nowTime() {
-      const d = new Date();
-      return d.toTimeString().split(" ")[0] + "." + String(d.getMilliseconds()).padStart(3, "0");
+    let frameCount = 0;
+    let lastFpsTick = performance.now();
+
+    function setConnState(state) {
+      el.connState.textContent = state;
+      el.connState.className = 'status-value ' + (
+        state === STATES.WIFI_CONNECTED ? 'state-ok' :
+        state === STATES.DISCONNECTED ? 'state-err' : 'state-warn'
+      );
     }
 
-    function addLog(level, msg) {
-      logs.push(`[${nowTime()}] [${level}] ${msg}`);
-      if (logs.length > 200) logs.shift();
-      renderHud();
-    }
+    function setStreamState(state, detail = '', checks = []) {
+      el.streamState.textContent = state;
+      const isReceiving = state === STATES.RECEIVING;
+      const isError = state === STATES.RECEIVE_ERROR || state === STATES.UNSUPPORTED_FORMAT;
 
-    function getFullReport() {
-      return [
-        `URL: ${location.href}`,
-        `PROTOCOL: ${location.protocol}`,
-        `ONLINE: ${String(navigator.onLine)}`,
-        `PROGRESS: ${progressText}`,
-        "--- LOGS ---",
-        ...logs
-      ].join("\n");
-    }
+      el.streamState.className = 'status-value ' + (
+        isReceiving ? 'state-ok' : isError ? 'state-err' : 'state-warn'
+      );
 
-    function renderHud() {
-      hud.textContent = `進捗: ${progressText}\n` + logs.slice(-25).join("\n");
-    }
-
-    async function copyReport() {
-      const text = getFullReport();
-      try {
-        if (navigator.clipboard && navigator.clipboard.writeText) {
-          await navigator.clipboard.writeText(text);
-          addLog("INFO", "クリップボードへコピー完了");
-          return;
-        }
-      } catch (e) {
-        addLog("ERR", `clipboard失敗: ${e && e.message ? e.message : e}`);
+      // 受信中以外はオーバーレイで状況と確認方法を表示
+      el.overlay.style.display = isReceiving ? 'none' : 'block';
+      if (!isReceiving) {
+        el.overlayTitle.textContent = state;
+        el.overlayBody.textContent = detail || '通信仕様・映像ストリームの確認が必要です。';
+        el.overlayChecks.innerHTML = '';
+        checks.forEach((item) => {
+          const li = document.createElement('li');
+          li.textContent = item;
+          el.overlayChecks.appendChild(li);
+        });
       }
-      const ta = document.createElement("textarea");
-      ta.value = text;
-      document.body.appendChild(ta);
-      ta.select();
-      try {
-        document.execCommand("copy");
-        addLog("INFO", "execCommandでコピー完了");
-      } catch (e2) {
-        addLog("ERR", `コピー失敗: ${e2 && e2.message ? e2.message : e2}`);
+    }
+
+    function updateTelemetry({ width, height, latencyMs }) {
+      frameCount += 1;
+      const now = performance.now();
+      const elapsed = now - lastFpsTick;
+
+      let fpsLabel = '--';
+      if (elapsed >= 1000) {
+        const fps = Math.round((frameCount * 1000) / elapsed);
+        fpsLabel = String(fps);
+        frameCount = 0;
+        lastFpsTick = now;
       }
-      ta.remove();
-    }
 
-    function clearDisplay() {
-      activeEntry = null;
-      view.classList.remove("show");
-      img.classList.remove("on");
-      vid.classList.remove("on");
-      frm.classList.remove("on");
-      img.onload = null;
-      img.onerror = null;
-      img.removeAttribute("src");
-      vid.pause();
-      vid.removeAttribute("src");
-      vid.load();
-      frm.onload = null;
-      frm.onerror = null;
-      frm.removeAttribute("src");
-    }
+      const resLabel = (width && height) ? `${width} x ${height}` : '-- x --';
+      el.resFps.textContent = `${resLabel} / ${fpsLabel} fps`;
 
-    function applyFeed(entry) {
-      activeEntry = entry;
-      view.classList.add("show");
-
-      img.classList.remove("on");
-      vid.classList.remove("on");
-      frm.classList.remove("on");
-
-      if (entry.type === "vid") {
-        img.removeAttribute("src");
-        frm.removeAttribute("src");
-        vid.classList.add("on");
-        vid.src = entry.url;
-        vid.play().catch((e) => addLog("ERR", `video.play失敗: ${e && e.message ? e.message : e}`));
+      if (typeof latencyMs === 'number' && Number.isFinite(latencyMs)) {
+        el.latency.textContent = `${Math.round(latencyMs)} ms`;
       } else {
-        vid.pause();
-        vid.removeAttribute("src");
-        frm.removeAttribute("src");
-        img.classList.add("on");
-        const sep = entry.url.includes("?") ? "&" : "?";
-        img.src = `${entry.url}${sep}t=${Date.now()}`;
+        el.latency.textContent = '-- ms';
       }
-      progressText = `表示中 (${entry.type.toUpperCase()}) ${entry.url}`;
-      addLog("OK", `映像反映: ${entry.type} -> ${entry.url}`);
     }
 
-    function testImage(url, timeoutMs = 1500) {
-      return new Promise((resolve) => {
-        const probe = new Image();
-        let finished = false;
-        const timer = setTimeout(() => {
-          if (!finished) {
-            finished = true;
-            probe.onload = null;
-            probe.onerror = null;
-            probe.src = "";
-            resolve({ ok: false, reason: `TIMEOUT(${timeoutMs}ms)` });
-          }
-        }, timeoutMs);
-
-        probe.onload = () => {
-          if (!finished) {
-            finished = true;
-            clearTimeout(timer);
-            resolve({ ok: true, reason: `LOAD(${probe.naturalWidth}x${probe.naturalHeight})` });
-          }
-        };
-
-        probe.onerror = () => {
-          if (!finished) {
-            finished = true;
-            clearTimeout(timer);
-            resolve({ ok: false, reason: "IMG_ERROR" });
-          }
-        };
-
-        const sep = url.includes("?") ? "&" : "?";
-        probe.src = `${url}${sep}p=${Date.now()}`;
-      });
-    }
-
-    function testVideo(url, timeoutMs = 1800) {
-      return new Promise((resolve) => {
-        const probe = document.createElement("video");
-        probe.muted = true;
-        probe.playsInline = true;
-        probe.preload = "metadata";
-        let finished = false;
-
-        const cleanup = () => {
-          probe.onloadeddata = null;
-          probe.onerror = null;
-          probe.removeAttribute("src");
-          probe.load();
-        };
-
-        const timer = setTimeout(() => {
-          if (!finished) {
-            finished = true;
-            cleanup();
-            resolve({ ok: false, reason: `TIMEOUT(${timeoutMs}ms)` });
-          }
-        }, timeoutMs);
-
-        probe.onloadeddata = () => {
-          if (!finished) {
-            finished = true;
-            clearTimeout(timer);
-            cleanup();
-            resolve({ ok: true, reason: "LOADEDDATA" });
-          }
-        };
-
-        probe.onerror = () => {
-          if (!finished) {
-            finished = true;
-            clearTimeout(timer);
-            const code = probe.error ? probe.error.code : "unknown";
-            cleanup();
-            resolve({ ok: false, reason: `VID_ERROR(code=${code})` });
-          }
-        };
-
-        probe.src = url;
-      });
-    }
-
-    async function testCandidate(entry) {
-      if (entry.type === "vid") return testVideo(entry.url);
-      return testImage(entry.url);
-    }
-
-    async function syncWithWifi(forceReset = false) {
-      if (checking) return;
-      checking = true;
-
+    // 全画面切り替え（Safari / iPad Safari / Chrome 向けフォールバック含む）
+    async function toggleFullscreen() {
       try {
-        if (forceReset) {
-          clearDisplay();
-          addLog("INFO", "手動で再接続/反映を実行");
-        }
-
-        if (activeEntry) {
-          progressText = `維持確認中: ${activeEntry.url}`;
-          renderHud();
-          const res = await testCandidate(activeEntry);
-          if (res.ok) {
-            if (activeEntry.type === "img") {
-              const sep = activeEntry.url.includes("?") ? "&" : "?";
-              img.src = `${activeEntry.url}${sep}t=${Date.now()}`;
-            }
-            progressText = `接続維持中 (${activeEntry.type.toUpperCase()}) ${activeEntry.url}`;
-            renderHud();
-            return;
+        const fsEl = document.fullscreenElement || document.webkitFullscreenElement;
+        if (!fsEl) {
+          if (el.stage.requestFullscreen) {
+            await el.stage.requestFullscreen();
+          } else if (el.stage.webkitRequestFullscreen) {
+            el.stage.webkitRequestFullscreen();
+          } else if (el.shell.requestFullscreen) {
+            await el.shell.requestFullscreen();
           }
-          addLog("ERR", `既存ストリーム失敗 (${activeEntry.url}): ${res.reason}`);
-          clearDisplay();
-        }
-
-        for (let i = 0; i < CANDIDATES.length; i++) {
-          const entry = CANDIDATES[i];
-          progressText = `試行中 [${i + 1}/${CANDIDATES.length}] (${entry.type}) ${entry.url}`;
-          renderHud();
-          const res = await testCandidate(entry);
-          if (res.ok) {
-            addLog("OK", `到達成功 [${i + 1}/${CANDIDATES.length}] (${entry.type}) ${entry.url} -> ${res.reason}`);
-            applyFeed(entry);
-            return;
+        } else {
+          if (document.exitFullscreen) {
+            await document.exitFullscreen();
+          } else if (document.webkitExitFullscreen) {
+            document.webkitExitFullscreen();
           }
-          addLog("ERR", `失敗 [${i + 1}/${CANDIDATES.length}] (${entry.type}) ${entry.url} -> ${res.reason}`);
         }
-
-        progressText = `全${CANDIDATES.length}件失敗（未反映）`;
-        clearDisplay();
-        renderHud();
-      } finally {
-        checking = false;
+      } catch (_) {
+        // 全画面が制限されている環境ではエラーを握りつぶす
       }
     }
 
-    window.addEventListener("error", (ev) => {
-      addLog("ERR", `window.error: ${ev.message} @ ${ev.filename}:${ev.lineno}`);
-    });
+    el.fullscreenBtn.addEventListener('click', toggleFullscreen);
 
-    window.addEventListener("unhandledrejection", (ev) => {
-      addLog("ERR", `unhandledrejection: ${ev.reason}`);
-    });
-
-    connectBtn.addEventListener("click", () => {
-      syncWithWifi(true);
-    });
-
-    copyBtn.addEventListener("click", copyReport);
-
-    toggleHudBtn.addEventListener("click", () => {
-      hud.classList.toggle("hidden");
-    });
-
-    img.addEventListener("error", () => {
-      addLog("ERR", `img要素エラー: ${activeEntry ? activeEntry.url : ""}`);
-      clearDisplay();
-      syncWithWifi();
-    });
-
-    vid.addEventListener("error", () => {
-      addLog("ERR", `vid要素エラー: ${activeEntry ? activeEntry.url : ""}`);
-      clearDisplay();
-      syncWithWifi();
-    });
-
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden) syncWithWifi();
-    });
-
-    addLog("INFO", `初期化完了 (protocol=${location.protocol}, online=${navigator.onLine})`);
-    setInterval(() => syncWithWifi(), 1500);
-    syncWithWifi();
+    // 初期状態：D70の通信方式・映像形式が未確定のため、推測せず確認項目を提示
+    setConnState(STATES.DISCONNECTED);
+    setStreamState(
+      STATES.WAITING_STREAM,
+      'D70の映像送信先IP・ポート・通信方式・コーデックが未確定のため、受信待機中です。',
+      [
+        `端末がD70のWi-Fi（ゲートウェイ ${D70_INFO.gateway} / クライアント ${D70_INFO.clientIp} 想定）に接続されているか確認する`,
+        'http://172.16.10.1 やポート8080/8000で応答がないため、実機通信で確認された送信先・ポート・プロトコルと合わせる',
+        'ブラウザが直接受信できない形式の場合は、ローカル中継経由の受信エンドポイントを接続する'
+      ]
+    );
   </script>
 </body>
 </html>
