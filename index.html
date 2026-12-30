@@ -113,15 +113,32 @@
 
     let stoppedByUser = false;
     let isLive = false;
+    let activeProbe = null;
+    let activeTimer = null;
 
     urlInput.value = localStorage.getItem(STORAGE_KEY_URL) || "";
     typeSelect.value = localStorage.getItem(STORAGE_KEY_TYPE) || "mjpeg";
+
+    function clearProbe() {
+      if (activeTimer) {
+        clearTimeout(activeTimer);
+        activeTimer = null;
+      }
+      if (activeProbe) {
+        activeProbe.onload = null;
+        activeProbe.onerror = null;
+        activeProbe.src = "";
+        activeProbe = null;
+      }
+    }
 
     function hideStream(text) {
       isLive = false;
       screen.classList.remove("live");
       imgView.classList.remove("on");
       videoView.classList.remove("on");
+      imgView.onload = null;
+      imgView.onerror = null;
       imgView.removeAttribute("src");
       videoView.pause();
       videoView.removeAttribute("src");
@@ -143,8 +160,8 @@
         videoView.classList.add("on");
         if (videoView.src !== rawUrl) {
           videoView.src = rawUrl;
-          videoView.play().catch(() => {});
         }
+        videoView.play().catch(() => {});
       } else {
         videoView.classList.remove("on");
         videoView.pause();
@@ -169,18 +186,21 @@
         return;
       }
 
-      if (!navigator.onLine) {
+      if (navigator.onLine === false) {
         hideStream("未接続：ネットワークがオフラインです");
         return;
       }
 
+      clearProbe();
+
       const probe = new Image();
+      activeProbe = probe;
       let done = false;
 
-      const timer = setTimeout(() => {
+      activeTimer = setTimeout(() => {
         if (!done) {
           done = true;
-          probe.src = "";
+          clearProbe();
           hideStream("未接続：ドローン側へ到達できません");
         }
       }, 2000);
@@ -188,7 +208,7 @@
       probe.onload = () => {
         if (!done) {
           done = true;
-          clearTimeout(timer);
+          clearProbe();
           showStream(rawUrl, kind);
         }
       };
@@ -196,7 +216,7 @@
       probe.onerror = () => {
         if (!done) {
           done = true;
-          clearTimeout(timer);
+          clearProbe();
           hideStream("未接続：ドローンWi-Fi未接続または通信不可");
         }
       };
@@ -224,6 +244,7 @@
 
     stopBtn.addEventListener("click", () => {
       stoppedByUser = true;
+      clearProbe();
       hideStream("停止中：再確認を押すと再接続します");
     });
 
@@ -242,7 +263,14 @@
     });
 
     window.addEventListener("offline", () => {
+      clearProbe();
       hideStream("未接続：ネットワークが切断されました");
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (!document.hidden && !stoppedByUser) {
+        checkConnection();
+      }
     });
 
     setInterval(() => {
