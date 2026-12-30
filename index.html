@@ -3,326 +3,253 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FPV Drone Wi-Fi Camera Viewer</title>
+  <title>FPV Camera Live View</title>
   <style>
-    * {
-      box-sizing: border-box;
-      margin: 0;
-      padding: 0;
-    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
     body {
-      background: #0d1117;
+      background: #0b0e14;
       color: #e6edf3;
-      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      font-family: sans-serif;
       padding: 16px;
-      line-height: 1.5;
     }
-    .container {
-      max-width: 900px;
-      margin: 0 auto;
-    }
-    h1 {
-      font-size: 1.35rem;
+    .wrap { max-width: 960px; margin: 0 auto; }
+    .controls {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
       margin-bottom: 12px;
-    }
-    .panel {
-      background: #161b22;
-      border: 1px solid #30363d;
-      border-radius: 8px;
-      padding: 14px;
-      margin-bottom: 14px;
-    }
-    .row {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 10px;
-      align-items: center;
-      margin-bottom: 10px;
-    }
-    .row:last-child {
-      margin-bottom: 0;
-    }
-    label {
-      font-size: 0.9rem;
-      color: #8b949e;
-      min-width: 110px;
-    }
-    select, input, button {
-      background: #0d1117;
-      color: #e6edf3;
-      border: 1px solid #30363d;
+      background: #151b23;
+      padding: 12px;
+      border: 1px solid #2b3440;
       border-radius: 6px;
+    }
+    input, select, button {
+      background: #0b0e14;
+      color: #e6edf3;
+      border: 1px solid #394454;
+      border-radius: 4px;
       padding: 8px 10px;
-      font-size: 0.9rem;
+      font-size: 14px;
     }
-    select {
-      min-width: 220px;
+    input[type="url"] { flex: 1; min-width: 240px; }
+    button { cursor: pointer; background: #1f6feb; border-color: #388bfd; font-weight: 600; }
+    button.stop { background: #30363d; border-color: #484f58; }
+    .status {
+      margin-bottom: 12px;
+      font-size: 14px;
+      padding: 8px 12px;
+      border-radius: 4px;
+      background: #151b23;
+      border: 1px solid #2b3440;
     }
-    input[type="text"] {
-      flex: 1;
-      min-width: 200px;
-    }
-    button {
-      cursor: pointer;
-      background: #238636;
-      border-color: #2ea043;
-      font-weight: 600;
-    }
-    button.secondary {
-      background: #21262d;
-      border-color: #30363d;
-    }
-    button:hover {
-      filter: brightness(1.1);
-    }
-    .status-bar {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 12px;
-      align-items: center;
-      font-size: 0.9rem;
-    }
-    .badge {
-      padding: 3px 10px;
-      border-radius: 999px;
-      font-weight: 600;
-      font-size: 0.8rem;
-    }
-    .badge.connected {
-      background: rgba(46, 160, 67, 0.2);
-      color: #3fb950;
-      border: 1px solid #2ea043;
-    }
-    .badge.disconnected {
-      background: rgba(248, 81, 73, 0.15);
-      color: #f85149;
-      border: 1px solid #da3633;
-    }
-    .video-box {
+    .status.ok { border-color: #2ea043; color: #3fb950; }
+    .status.ng { border-color: #da3633; color: #f85149; }
+    .screen {
       position: relative;
       width: 100%;
       aspect-ratio: 16 / 9;
-      background: #010409;
-      border: 1px solid #30363d;
-      border-radius: 8px;
+      background: #000;
+      border: 1px solid #2b3440;
+      border-radius: 6px;
       overflow: hidden;
       display: flex;
       align-items: center;
       justify-content: center;
     }
-    .video-box img,
-    .video-box video {
+    .screen img,
+    .screen video {
       width: 100%;
       height: 100%;
       object-fit: contain;
       display: none;
     }
-    .video-box.active img.active-feed,
-    .video-box.active video.active-feed {
+    .screen.live img.on,
+    .screen.live video.on {
       display: block;
     }
-    .placeholder {
+    .msg {
+      color: #8b949e;
+      font-size: 14px;
       text-align: center;
-      padding: 20px;
-      color: #8b949e;
+      padding: 16px;
     }
-    .video-box.active .placeholder {
-      display: none;
-    }
-    .note {
-      font-size: 0.8rem;
-      color: #8b949e;
-      margin-top: 8px;
-    }
+    .screen.live .msg { display: none; }
   </style>
 </head>
 <body>
-  <div class="container">
-    <h1>FPVドローン Wi-Fi カメラビューア</h1>
-
-    <div class="panel">
-      <div class="row">
-        <label for="wifiSelect">Wi-Fi選択欄</label>
-        <select id="wifiSelect">
-          <option value="FPV-DRONE-AP|http://192.168.4.1/stream">FPV-DRONE-AP (192.168.4.1)</option>
-          <option value="FPV-5G-LINK|http://192.168.1.1/video">FPV-5G-LINK (192.168.1.1)</option>
-          <option value="CUSTOM|">カスタムWi-Fi / 独自IPを指定</option>
-        </select>
-        <button id="checkNowBtn" type="button">接続確認</button>
-        <button id="stopBtn" class="secondary" type="button">停止</button>
-      </div>
-
-      <div class="row">
-        <label for="ssidInput">選択中のWi-Fi</label>
-        <input id="ssidInput" type="text" value="FPV-DRONE-AP" placeholder="Wi-Fi SSID名" />
-      </div>
-
-      <div class="row">
-        <label for="streamUrlInput">映像ストリームURL</label>
-        <input id="streamUrlInput" type="text" value="http://192.168.4.1/stream" placeholder="例: http://192.168.4.1/stream" />
-      </div>
-
-      <div class="row">
-        <label for="modeSelect">ストリーム種別</label>
-        <select id="modeSelect">
-          <option value="mjpeg">MJPEG / 画像ストリーム (&lt;img&gt;)</option>
-          <option value="video">HTML5 Video (&lt;video&gt;)</option>
-        </select>
-      </div>
-
-      <div class="status-bar">
-        <span>状態:</span>
-        <span id="statusBadge" class="badge disconnected">未接続（ドローンWi-Fi待機中）</span>
-        <span id="activeWifiDisplay">選択Wi-Fi: FPV-DRONE-AP</span>
-      </div>
-
-      <p class="note">
-        ※ ブラウザの仕様上、OS側で現在接続中のWi-Fi名（SSID）を直接読み取ることはできないため、Wi-Fi選択欄で切り替えたうえで、ドローン側IP/ストリームURLへの疎通が確認できたときのみ映像を表示します。HTTPSのGitHub PagesからHTTPのローカルIP（例: http://192.168.4.1/...）へアクセスする場合、ブラウザのMixed Content制限によりブロックされることがあります。
-      </p>
+  <div class="wrap">
+    <div class="controls">
+      <input id="urlInput" type="url" placeholder="ドローンの映像URLを入力（例: http://192.168.4.1/stream）" />
+      <select id="typeSelect">
+        <option value="mjpeg">MJPEG / 画像</option>
+        <option value="video">Video</option>
+      </select>
+      <button id="checkBtn" type="button">再確認</button>
+      <button id="stopBtn" class="stop" type="button">切断/停止</button>
     </div>
 
-    <div id="videoBox" class="video-box">
-      <div id="placeholder" class="placeholder">
-        ドローンが発信するWi-Fiに接続し、映像ストリームが確認できたときのみここに映像が表示されます。
-      </div>
-      <img id="mjpegFeed" alt="FPV Drone Camera Stream" />
-      <video id="videoFeed" autoplay muted playsinline controls></video>
+    <div id="statusBox" class="status ng">未接続：ドローンのWi-Fiに切り替えてください</div>
+
+    <div id="screen" class="screen">
+      <div id="msg" class="msg">ドローンWi-Fiへの接続が確認できたときのみ映像を表示します</div>
+      <img id="imgView" alt="Live camera" />
+      <video id="videoView" autoplay muted playsinline controls></video>
     </div>
   </div>
 
   <script>
-    const wifiSelect = document.getElementById("wifiSelect");
-    const ssidInput = document.getElementById("ssidInput");
-    const streamUrlInput = document.getElementById("streamUrlInput");
-    const modeSelect = document.getElementById("modeSelect");
-    const checkNowBtn = document.getElementById("checkNowBtn");
+    const urlInput = document.getElementById("urlInput");
+    const typeSelect = document.getElementById("typeSelect");
+    const checkBtn = document.getElementById("checkBtn");
     const stopBtn = document.getElementById("stopBtn");
-    const statusBadge = document.getElementById("statusBadge");
-    const activeWifiDisplay = document.getElementById("activeWifiDisplay");
-    const videoBox = document.getElementById("videoBox");
-    const placeholder = document.getElementById("placeholder");
-    const mjpegFeed = document.getElementById("mjpegFeed");
-    const videoFeed = document.getElementById("videoFeed");
+    const statusBox = document.getElementById("statusBox");
+    const screen = document.getElementById("screen");
+    const msg = document.getElementById("msg");
+    const imgView = document.getElementById("imgView");
+    const videoView = document.getElementById("videoView");
 
-    let monitorTimer = null;
+    const STORAGE_KEY_URL = "fpv_drone_stream_url";
+    const STORAGE_KEY_TYPE = "fpv_drone_stream_type";
 
-    function updateSelectionDisplay() {
-      const ssid = ssidInput.value.trim() || "未指定";
-      const url = streamUrlInput.value.trim();
-      activeWifiDisplay.textContent = `選択Wi-Fi: ${ssid}${url ? " (" + url + ")" : ""}`;
+    let stoppedByUser = false;
+    let isLive = false;
+
+    urlInput.value = localStorage.getItem(STORAGE_KEY_URL) || "";
+    typeSelect.value = localStorage.getItem(STORAGE_KEY_TYPE) || "mjpeg";
+
+    function hideStream(text) {
+      isLive = false;
+      screen.classList.remove("live");
+      imgView.classList.remove("on");
+      videoView.classList.remove("on");
+      imgView.removeAttribute("src");
+      videoView.pause();
+      videoView.removeAttribute("src");
+      videoView.load();
+      statusBox.className = "status ng";
+      statusBox.textContent = text;
+      msg.textContent = text;
     }
 
-    function setDisconnected(reasonText) {
-      videoBox.classList.remove("active");
-      mjpegFeed.classList.remove("active-feed");
-      videoFeed.classList.remove("active-feed");
-      mjpegFeed.removeAttribute("src");
-      videoFeed.pause();
-      videoFeed.removeAttribute("src");
-      videoFeed.load();
+    function showStream(rawUrl, kind) {
+      isLive = true;
+      screen.classList.add("live");
+      statusBox.className = "status ok";
+      statusBox.textContent = "接続中：映像を表示中";
 
-      statusBadge.className = "badge disconnected";
-      statusBadge.textContent = reasonText || "未接続（非表示）";
-    }
-
-    function setConnected() {
-      const url = streamUrlInput.value.trim();
-      if (!url) {
-        setDisconnected("ストリームURLが未入力です");
-        return;
-      }
-
-      const mode = modeSelect.value;
-      videoBox.classList.add("active");
-      statusBadge.className = "badge connected";
-      statusBadge.textContent = "接続中（リアルタイム映像表示中）";
-
-      if (mode === "video") {
-        mjpegFeed.classList.remove("active-feed");
-        mjpegFeed.removeAttribute("src");
-        videoFeed.classList.add("active-feed");
-        if (videoFeed.src !== url) {
-          videoFeed.src = url;
-          videoFeed.play().catch(() => {});
+      if (kind === "video") {
+        imgView.classList.remove("on");
+        imgView.removeAttribute("src");
+        videoView.classList.add("on");
+        if (videoView.src !== rawUrl) {
+          videoView.src = rawUrl;
+          videoView.play().catch(() => {});
         }
       } else {
-        videoFeed.classList.remove("active-feed");
-        videoFeed.pause();
-        videoFeed.removeAttribute("src");
-        mjpegFeed.classList.add("active-feed");
-        const sep = url.includes("?") ? "&" : "?";
-        mjpegFeed.src = `${url}${sep}t=${Date.now()}`;
+        videoView.classList.remove("on");
+        videoView.pause();
+        videoView.removeAttribute("src");
+        imgView.classList.add("on");
+        const sep = rawUrl.includes("?") ? "&" : "?";
+        imgView.src = `${rawUrl}${sep}_t=${Date.now()}`;
       }
     }
 
-    function probeStream() {
-      updateSelectionDisplay();
-      const url = streamUrlInput.value.trim();
-      if (!url) {
-        setDisconnected("未接続（URL未設定）");
+    function checkConnection() {
+      if (stoppedByUser) return;
+
+      const rawUrl = urlInput.value.trim();
+      const kind = typeSelect.value;
+
+      localStorage.setItem(STORAGE_KEY_URL, rawUrl);
+      localStorage.setItem(STORAGE_KEY_TYPE, kind);
+
+      if (!rawUrl) {
+        hideStream("未接続：映像URLを入力してください");
         return;
       }
 
-      // 画像プローブでドローンWi-Fiネットワーク上のストリーム疎通を確認
-      const probe = new Image();
-      let settled = false;
+      if (!navigator.onLine) {
+        hideStream("未接続：ネットワークがオフラインです");
+        return;
+      }
 
-      const timeout = setTimeout(() => {
-        if (!settled) {
-          settled = true;
+      const probe = new Image();
+      let done = false;
+
+      const timer = setTimeout(() => {
+        if (!done) {
+          done = true;
           probe.src = "";
-          setDisconnected("未接続（ドローンWi-Fiへ応答なし）");
+          hideStream("未接続：ドローン側へ到達できません");
         }
-      }, 2500);
+      }, 2000);
 
       probe.onload = () => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timeout);
-          setConnected();
+        if (!done) {
+          done = true;
+          clearTimeout(timer);
+          showStream(rawUrl, kind);
         }
       };
 
       probe.onerror = () => {
-        if (!settled) {
-          settled = true;
-          clearTimeout(timeout);
-          setDisconnected("未接続（ドローンWi-Fi未接続または到達不可）");
+        if (!done) {
+          done = true;
+          clearTimeout(timer);
+          hideStream("未接続：ドローンWi-Fi未接続または通信不可");
         }
       };
 
-      const sep = url.includes("?") ? "&" : "?";
-      probe.src = `${url}${sep}probe=${Date.now()}`;
+      const sep = rawUrl.includes("?") ? "&" : "?";
+      probe.src = `${rawUrl}${sep}_probe=${Date.now()}`;
     }
 
-    wifiSelect.addEventListener("change", () => {
-      const val = wifiSelect.value;
-      if (val && val !== "CUSTOM|") {
-        const [ssid, url] = val.split("|");
-        ssidInput.value = ssid;
-        streamUrlInput.value = url;
+    imgView.addEventListener("error", () => {
+      if (isLive && !stoppedByUser) {
+        hideStream("切断：映像ストリームが途切れました");
       }
-      updateSelectionDisplay();
-      probeStream();
     });
 
-    ssidInput.addEventListener("input", updateSelectionDisplay);
-    streamUrlInput.addEventListener("input", updateSelectionDisplay);
+    videoView.addEventListener("error", () => {
+      if (isLive && !stoppedByUser) {
+        hideStream("切断：映像ストリームが途切れました");
+      }
+    });
 
-    checkNowBtn.addEventListener("click", probeStream);
+    checkBtn.addEventListener("click", () => {
+      stoppedByUser = false;
+      checkConnection();
+    });
 
     stopBtn.addEventListener("click", () => {
-      setDisconnected("停止中（未接続）");
+      stoppedByUser = true;
+      hideStream("停止中：再確認を押すと再接続します");
     });
 
-    window.addEventListener("online", probeStream);
+    urlInput.addEventListener("change", () => {
+      stoppedByUser = false;
+      checkConnection();
+    });
+
+    typeSelect.addEventListener("change", () => {
+      stoppedByUser = false;
+      checkConnection();
+    });
+
+    window.addEventListener("online", () => {
+      if (!stoppedByUser) checkConnection();
+    });
+
     window.addEventListener("offline", () => {
-      setDisconnected("オフライン（Wi-Fi切断）");
+      hideStream("未接続：ネットワークが切断されました");
     });
 
-    updateSelectionDisplay();
-    probeStream();
-    monitorTimer = setInterval(probeStream, 5000);
+    setInterval(() => {
+      if (!stoppedByUser) checkConnection();
+    }, 3000);
+
+    checkConnection();
   </script>
 </body>
 </html>
