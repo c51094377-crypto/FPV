@@ -3,281 +3,227 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>FPV Camera Live View</title>
+  <title>FPV Camera</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    body {
-      background: #0b0e14;
-      color: #e6edf3;
-      font-family: sans-serif;
-      padding: 16px;
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: #000;
+      overflow: hidden;
     }
-    .wrap { max-width: 960px; margin: 0 auto; }
-    .controls {
-      display: flex;
-      flex-wrap: wrap;
-      gap: 8px;
-      margin-bottom: 12px;
-      background: #151b23;
-      padding: 12px;
-      border: 1px solid #2b3440;
-      border-radius: 6px;
-    }
-    input, select, button {
-      background: #0b0e14;
-      color: #e6edf3;
-      border: 1px solid #394454;
-      border-radius: 4px;
-      padding: 8px 10px;
-      font-size: 14px;
-    }
-    input[type="url"] { flex: 1; min-width: 240px; }
-    button { cursor: pointer; background: #1f6feb; border-color: #388bfd; font-weight: 600; }
-    button.stop { background: #30363d; border-color: #484f58; }
-    .status {
-      margin-bottom: 12px;
-      font-size: 14px;
-      padding: 8px 12px;
-      border-radius: 4px;
-      background: #151b23;
-      border: 1px solid #2b3440;
-    }
-    .status.ok { border-color: #2ea043; color: #3fb950; }
-    .status.ng { border-color: #da3633; color: #f85149; }
-    .screen {
+    #view {
       position: relative;
       width: 100%;
-      aspect-ratio: 16 / 9;
-      background: #000;
-      border: 1px solid #2b3440;
-      border-radius: 6px;
-      overflow: hidden;
+      height: 100%;
       display: flex;
       align-items: center;
       justify-content: center;
     }
-    .screen img,
-    .screen video {
+    #img, #vid {
       width: 100%;
       height: 100%;
       object-fit: contain;
       display: none;
     }
-    .screen.live img.on,
-    .screen.live video.on {
+    #view.show #img.on,
+    #view.show #vid.on {
       display: block;
     }
-    .msg {
-      color: #8b949e;
-      font-size: 14px;
-      text-align: center;
-      padding: 16px;
-    }
-    .screen.live .msg { display: none; }
   </style>
 </head>
 <body>
-  <div class="wrap">
-    <div class="controls">
-      <input id="urlInput" type="url" placeholder="ドローンの映像URLを入力（例: http://192.168.4.1/stream）" />
-      <select id="typeSelect">
-        <option value="mjpeg">MJPEG / 画像</option>
-        <option value="video">Video</option>
-      </select>
-      <button id="checkBtn" type="button">再確認</button>
-      <button id="stopBtn" class="stop" type="button">切断/停止</button>
-    </div>
-
-    <div id="statusBox" class="status ng">未接続：ドローンのWi-Fiに切り替えてください</div>
-
-    <div id="screen" class="screen">
-      <div id="msg" class="msg">ドローンWi-Fiへの接続が確認できたときのみ映像を表示します</div>
-      <img id="imgView" alt="Live camera" />
-      <video id="videoView" autoplay muted playsinline controls></video>
-    </div>
+  <div id="view">
+    <img id="img" alt="" />
+    <video id="vid" autoplay muted playsinline></video>
   </div>
 
   <script>
-    const urlInput = document.getElementById("urlInput");
-    const typeSelect = document.getElementById("typeSelect");
-    const checkBtn = document.getElementById("checkBtn");
-    const stopBtn = document.getElementById("stopBtn");
-    const statusBox = document.getElementById("statusBox");
-    const screen = document.getElementById("screen");
-    const msg = document.getElementById("msg");
-    const imgView = document.getElementById("imgView");
-    const videoView = document.getElementById("videoView");
+    const view = document.getElementById("view");
+    const img = document.getElementById("img");
+    const vid = document.getElementById("vid");
 
-    const STORAGE_KEY_URL = "fpv_drone_stream_url";
-    const STORAGE_KEY_TYPE = "fpv_drone_stream_type";
+    // 端末のWi-Fi切り替え先（ドローンAP）で映像が取得できるアドレス候補
+    const CANDIDATES = [
+      { type: "img", url: "http://192.168.4.1/stream" },
+      { type: "img", url: "http://192.168.4.1:81/stream" },
+      { type: "img", url: "http://192.168.4.1/video" },
+      { type: "img", url: "http://192.168.4.1/cam.mjpg" },
+      { type: "img", url: "http://192.168.4.1/snapshot.jpg" },
+      { type: "img", url: "http://192.168.1.1/stream" },
+      { type: "img", url: "http://192.168.1.1/video" },
+      { type: "vid", url: "http://192.168.4.1/stream" },
+      { type: "vid", url: "http://192.168.1.1/stream" }
+    ];
 
-    let stoppedByUser = false;
-    let isLive = false;
-    let activeProbe = null;
-    let activeTimer = null;
+    let activeUrl = null;
+    let activeType = null;
+    let checking = false;
 
-    urlInput.value = localStorage.getItem(STORAGE_KEY_URL) || "";
-    typeSelect.value = localStorage.getItem(STORAGE_KEY_TYPE) || "mjpeg";
-
-    function clearProbe() {
-      if (activeTimer) {
-        clearTimeout(activeTimer);
-        activeTimer = null;
-      }
-      if (activeProbe) {
-        activeProbe.onload = null;
-        activeProbe.onerror = null;
-        activeProbe.src = "";
-        activeProbe = null;
-      }
+    function clearDisplay() {
+      activeUrl = null;
+      activeType = null;
+      view.classList.remove("show");
+      img.classList.remove("on");
+      vid.classList.remove("on");
+      img.onload = null;
+      img.onerror = null;
+      img.removeAttribute("src");
+      vid.pause();
+      vid.removeAttribute("src");
+      vid.load();
     }
 
-    function hideStream(text) {
-      isLive = false;
-      screen.classList.remove("live");
-      imgView.classList.remove("on");
-      videoView.classList.remove("on");
-      imgView.onload = null;
-      imgView.onerror = null;
-      imgView.removeAttribute("src");
-      videoView.pause();
-      videoView.removeAttribute("src");
-      videoView.load();
-      statusBox.className = "status ng";
-      statusBox.textContent = text;
-      msg.textContent = text;
-    }
+    function applyFeed(entry) {
+      activeUrl = entry.url;
+      activeType = entry.type;
+      view.classList.add("show");
 
-    function showStream(rawUrl, kind) {
-      isLive = true;
-      screen.classList.add("live");
-      statusBox.className = "status ok";
-      statusBox.textContent = "接続中：映像を表示中";
-
-      if (kind === "video") {
-        imgView.classList.remove("on");
-        imgView.removeAttribute("src");
-        videoView.classList.add("on");
-        if (videoView.src !== rawUrl) {
-          videoView.src = rawUrl;
-        }
-        videoView.play().catch(() => {});
+      if (entry.type === "vid") {
+        img.classList.remove("on");
+        img.removeAttribute("src");
+        vid.classList.add("on");
+        vid.src = entry.url;
+        vid.play().catch(() => {});
       } else {
-        videoView.classList.remove("on");
-        videoView.pause();
-        videoView.removeAttribute("src");
-        imgView.classList.add("on");
-        const sep = rawUrl.includes("?") ? "&" : "?";
-        imgView.src = `${rawUrl}${sep}_t=${Date.now()}`;
+        vid.classList.remove("on");
+        vid.pause();
+        vid.removeAttribute("src");
+        img.classList.add("on");
+        const sep = entry.url.includes("?") ? "&" : "?";
+        img.src = `${entry.url}${sep}t=${Date.now()}`;
       }
     }
 
-    function checkConnection() {
-      if (stoppedByUser) return;
+    function testImage(url, timeoutMs = 1200) {
+      return new Promise((resolve) => {
+        const probe = new Image();
+        let finished = false;
+        const timer = setTimeout(() => {
+          if (!finished) {
+            finished = true;
+            probe.src = "";
+            resolve(false);
+          }
+        }, timeoutMs);
 
-      const rawUrl = urlInput.value.trim();
-      const kind = typeSelect.value;
+        probe.onload = () => {
+          if (!finished) {
+            finished = true;
+            clearTimeout(timer);
+            resolve(true);
+          }
+        };
 
-      localStorage.setItem(STORAGE_KEY_URL, rawUrl);
-      localStorage.setItem(STORAGE_KEY_TYPE, kind);
+        probe.onerror = () => {
+          if (!finished) {
+            finished = true;
+            clearTimeout(timer);
+            resolve(false);
+          }
+        };
 
-      if (!rawUrl) {
-        hideStream("未接続：映像URLを入力してください");
-        return;
-      }
-
-      if (navigator.onLine === false) {
-        hideStream("未接続：ネットワークがオフラインです");
-        return;
-      }
-
-      clearProbe();
-
-      const probe = new Image();
-      activeProbe = probe;
-      let done = false;
-
-      activeTimer = setTimeout(() => {
-        if (!done) {
-          done = true;
-          clearProbe();
-          hideStream("未接続：ドローン側へ到達できません");
-        }
-      }, 2000);
-
-      probe.onload = () => {
-        if (!done) {
-          done = true;
-          clearProbe();
-          showStream(rawUrl, kind);
-        }
-      };
-
-      probe.onerror = () => {
-        if (!done) {
-          done = true;
-          clearProbe();
-          hideStream("未接続：ドローンWi-Fi未接続または通信不可");
-        }
-      };
-
-      const sep = rawUrl.includes("?") ? "&" : "?";
-      probe.src = `${rawUrl}${sep}_probe=${Date.now()}`;
+        const sep = url.includes("?") ? "&" : "?";
+        probe.src = `${url}${sep}p=${Date.now()}`;
+      });
     }
 
-    imgView.addEventListener("error", () => {
-      if (isLive && !stoppedByUser) {
-        hideStream("切断：映像ストリームが途切れました");
+    function testVideo(url, timeoutMs = 1500) {
+      return new Promise((resolve) => {
+        const probe = document.createElement("video");
+        probe.muted = true;
+        probe.playsInline = true;
+        probe.preload = "metadata";
+        let finished = false;
+
+        const timer = setTimeout(() => {
+          if (!finished) {
+            finished = true;
+            probe.src = "";
+            resolve(false);
+          }
+        }, timeoutMs);
+
+        probe.onloadeddata = () => {
+          if (!finished) {
+            finished = true;
+            clearTimeout(timer);
+            probe.src = "";
+            resolve(true);
+          }
+        };
+
+        probe.onerror = () => {
+          if (!finished) {
+            finished = true;
+            clearTimeout(timer);
+            probe.src = "";
+            resolve(false);
+          }
+        };
+
+        probe.src = url;
+      });
+    }
+
+    async function syncWithWifi() {
+      if (checking) return;
+      checking = true;
+
+      try {
+        if (navigator.onLine === false) {
+          clearDisplay();
+          return;
+        }
+
+        if (activeUrl && activeType) {
+          const stillOk = activeType === "vid"
+            ? await testVideo(activeUrl)
+            : await testImage(activeUrl);
+          if (stillOk) {
+            if (activeType === "img") {
+              const sep = activeUrl.includes("?") ? "&" : "?";
+              img.src = `${activeUrl}${sep}t=${Date.now()}`;
+            }
+            return;
+          }
+          clearDisplay();
+        }
+
+        for (const entry of CANDIDATES) {
+          const ok = entry.type === "vid"
+            ? await testVideo(entry.url)
+            : await testImage(entry.url);
+          if (ok) {
+            applyFeed(entry);
+            return;
+          }
+        }
+
+        clearDisplay();
+      } finally {
+        checking = false;
       }
+    }
+
+    img.addEventListener("error", () => {
+      clearDisplay();
+      syncWithWifi();
     });
 
-    videoView.addEventListener("error", () => {
-      if (isLive && !stoppedByUser) {
-        hideStream("切断：映像ストリームが途切れました");
-      }
+    vid.addEventListener("error", () => {
+      clearDisplay();
+      syncWithWifi();
     });
 
-    checkBtn.addEventListener("click", () => {
-      stoppedByUser = false;
-      checkConnection();
-    });
-
-    stopBtn.addEventListener("click", () => {
-      stoppedByUser = true;
-      clearProbe();
-      hideStream("停止中：再確認を押すと再接続します");
-    });
-
-    urlInput.addEventListener("change", () => {
-      stoppedByUser = false;
-      checkConnection();
-    });
-
-    typeSelect.addEventListener("change", () => {
-      stoppedByUser = false;
-      checkConnection();
-    });
-
-    window.addEventListener("online", () => {
-      if (!stoppedByUser) checkConnection();
-    });
-
-    window.addEventListener("offline", () => {
-      clearProbe();
-      hideStream("未接続：ネットワークが切断されました");
-    });
-
+    window.addEventListener("online", syncWithWifi);
+    window.addEventListener("offline", clearDisplay);
     document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && !stoppedByUser) {
-        checkConnection();
-      }
+      if (!document.hidden) syncWithWifi();
     });
 
-    setInterval(() => {
-      if (!stoppedByUser) checkConnection();
-    }, 3000);
-
-    checkConnection();
+    setInterval(syncWithWifi, 1500);
+    syncWithWifi();
   </script>
 </body>
 </html>
